@@ -32,7 +32,7 @@ carrier (system WebView + embedded Racket CS runtime) serves macOS, Windows
 and Linux alike. PDF rendering uses pdf.js; page surgery stays in the
 self-contained Racket reader (`racket/booklight/pdfdoc.rkt`).
 
-One Racket core communicates through typed RPC (RVT1). The RPC surface is
+One Racket core is called directly through typed Glaze API routes. The RPC surface is
 the single contract (`glaze-schema.json`): the legacy shelf endpoints are
 gone and the carrier speaks the current schema.
 

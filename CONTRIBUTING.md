@@ -7,19 +7,8 @@ right to submit it.
 
 ## Ground rules
 
-1. **The wire contract is cross-platform.** `app/backend.rkt` declares the
-   typed RPC/Event/State surface. Changing any of it is a three-platform
-   release: regenerate the checked-in clients with `raco rivet build`
-   (`linux/GeneratedBackend.hpp`, `windows/GeneratedBackend.hpp`,
-   `macos-host/Sources/RivetHost/GeneratedBackend.swift`) in the same
-   commit — they are build inputs, never hand-edit them. User-visible
-   strings live in `shared/i18n/{zh,en}.json`; the generated per-host
-   tables must keep exact parity (`scripts/gen-win-strings.mjs --check`,
-   `scripts/gen-linux-strings.mjs --check`,
-   `scripts/gen-swift-strings.mjs --check`).
-2. **The schema is checked, not vibes.** `raco rivet schema check
-   rivet-schema.json --json` guards the app manifest contract; change
-   `rivet-schema.json` and the consumers in the same commit.
+1. **The API contract is cross-platform.** `host/main.rkt` declares typed Glaze routes; `app/direct-api.rkt` dispatches directly to `app/services.rkt`. Keep `app/api-values.rkt`, routes, tests and `glaze-schema.json` aligned. User-visible strings live in `shared/i18n/{zh,en}.json`.
+2. **Check the schema.** Run `raco glaze schema check glaze-schema.json --json` and `python scripts/check-rpc-surface.py` when changing the public API.
 3. **The storage contract is file-first.** `shared/spec/DATA-FORMAT.md`
    pins where every byte Booklight writes may live: documents open in
    place, annotations land in sidecars (or the central directory for
@@ -47,20 +36,17 @@ right to submit it.
 ## Before you push
 
 ```bash
-bash scripts/check-release-version.sh          # VERSION == rivet.rktd == updater
+bash scripts/check-release-version.sh          # release version alignment
 python3 -m unittest discover -s scripts/tests -p 'test_release_signing.py'
-node scripts/gen-win-strings.mjs --check       # i18n tables == shared/i18n
-node scripts/gen-linux-strings.mjs --check
-node scripts/gen-swift-strings.mjs --check
 node scripts/check-file-first.mjs              # no book-library regression
 raco test racket/                              # core contract tests
-raco rivet schema check rivet-schema.json --json
+raco glaze schema check glaze-schema.json --json
+python scripts/check-rpc-surface.py
+racket host/verify.rkt
 ```
 
 These mirror the CI `Contract preflight` and `racket-tests` jobs.
-Platform hosts compile in their own CI jobs via `raco rivet build`; if
-you touch `macos-host/`, `windows/` or `linux/`, say whether you were
-able to build locally. The signing contract tests need OpenSSL 3 for
+The same Glaze host is verified on all supported platforms. Report any platform verification you could not run. The signing contract tests need OpenSSL 3 for
 Ed25519 — macOS's system LibreSSL cannot generate the test keys, so put
 a real OpenSSL 3 first on `PATH` (e.g. `/opt/homebrew/opt/openssl@3/bin`).
 

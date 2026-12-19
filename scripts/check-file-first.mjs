@@ -16,6 +16,8 @@ const absent = [
   "windows",
   "linux",
   "rivet.rktd",
+  "app/backend.rkt",
+  "rivet-schema.json",
 ];
 const failures = [];
 for (const path of absent) {
@@ -41,7 +43,7 @@ requires("host/main.rkt", /'host:write/, "host write capability");
 // Settings stay crash-safe and never copy the old config tree implicitly.
 forbids("racket/booklight/settings.rkt", /copy-directory\/files|migrate-legacy-config!/, "implicit old-directory copy");
 requires("racket/booklight/settings.rkt", /call-with-atomic-output-file/, "crash-safe settings replacement");
-forbids("app/backend.rkt", /library:(?:update-shelf!|load-shelf|covers-dir-path)/, "backend library writes");
+forbids("app/services.rkt", /library:(?:update-shelf!|load-shelf|covers-dir-path)/, "backend library writes");
 requires("racket/tests/backend-test.rkt", /retired-library-bytes/, "legacy catalog preservation test");
 
 if (failures.length > 0) {

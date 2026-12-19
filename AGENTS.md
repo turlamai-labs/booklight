@@ -27,7 +27,7 @@ This is a **non-commercial development product**. The previous 2026-10 authoriza
 
 ## 这是什么
 
-Booklight 的领域核心是 Racket，经类型化 RPC（RVT1）对外；UI 是单一 web UI
+Booklight 的领域核心是 Racket，由 Glaze 类型化 API 直接调用；UI 是单一 web UI
 （`host/web/`），跑在 glaze 载体（系统 WebView + 内嵌 Racket CS runtime）上，
 三平台同一份界面与交互。
 
@@ -39,25 +39,25 @@ Booklight 的领域核心是 Racket，经类型化 RPC（RVT1）对外；UI 是�
 ## 快速命令
 
 ```bash
-# 前置：Racket CS 9.x，glaze 以 link 方式安装（rivet 仍为领域核心测试依赖）
+# 前置：Racket CS 9.x，glaze 以 link 方式安装（在线更新迁移前仍需旧更新库）
 # cd ../glaze && raco pkg install --auto --no-docs --name glaze --link file://$PWD
 
 raco glaze schema check glaze-schema.json --json # RPC 兼容性门禁
 raco glaze dev             # 开发循环（载体 + web UI）
 raco test racket/          # 领域核心测试（项目测试）
-raco test racket/tests/backend-test.rkt # 真实 RVT1 wire test
+raco test racket/tests/backend-test.rkt # 直接 JSON API 回归测试
 racket host/verify.rkt     # 真实窗口验收（boot/e2e/s2–s5/drop 像素证据）
 ```
 
 ## 完成定义
 
-- `racket host/verify.rkt` 是产品完成门禁：后端契约、真实 RVT1、载体打包、
+- `racket host/verify.rkt` 是产品完成门禁：后端契约、直接 API、载体打包、
   真实窗口操作与像素证据必须全部通过（report 落 `.glaze/verify/`）。
 - GUI 工作不能只凭代码审查、单元测试、构建成功或截图宣称完成。默认验收会
   用打包后的应用打开 `racket/tests/fixtures/sample.epub`，并确认后端解析出的
   `The Sample Book` 与 `First Chapter` 出现在真实窗口。
 - 修改公共交互只有一份 web UI，三平台天然一致；不得把业务逻辑复制到 UI 绕开
-  RVT1。
+  应用服务层。
 - 关键控件的 accessibility / automation 标识属于测试契约。修改布局或文案时
   不得无意删除；新增关键流程时同步扩展 `host/verify.rkt` 的 journey。
 - 不得用 `continue-on-error`、空测试、跳过 UI 或强杀进程作为成功证据。
@@ -66,7 +66,7 @@ racket host/verify.rkt     # 真实窗口验收（boot/e2e/s2–s5/drop 像素�
 
 - **文件优先数据契约**：打开原路径；新安装默认写 <file>.booklight.json 批注 sidecar，旧安装尊重已有的 central/sidecar 选择；settings.json 仅保存必要偏好与最近文件；不会创建 library.json/covers 或自动复制旧配置树。详见 shared/spec/DATA-FORMAT.md
 - **i18n 单源**：`shared/i18n/{zh,en}.json`，web UI 直接消费单源；zh 为默认
-- **RPC 面**：`app/backend.rkt` 的 define-rpc 是唯一数据通道，`host/main.rkt`
+- **RPC 面**：`app/direct-api.rkt` 直接调用 `app/services.rkt`，`host/main.rkt`
   的 typed routes 是载体接线，`glaze-schema.json` 是基线；改签名 = 后端 +
   载体路由 + 基线同步改（`raco glaze schema check` 门禁）
 - **宿主只做渲染与交互**：业务一律走 RPC；定时器/调度/HTTP/存储/PDF 手术都在 Racket 后端
@@ -76,7 +76,7 @@ racket host/verify.rkt     # 真实窗口验收（boot/e2e/s2–s5/drop 像素�
 - **视觉契约**：`design/DESIGN.md` 是设计系统的单一说明；三平台共享同一份
   web UI（`host/web/`）与 `design/prototype/shared.css` token，不得各做一套交互
 - **上游改动走上游**：缺能力先提 issue/PR 到 turlamai/glaze（载体）或
-  turlamai/rivet（领域核心依赖），不本地 hack
+  其共享依赖，不本地 hack
 
 ## 项目结构
 
@@ -84,7 +84,9 @@ racket host/verify.rkt     # 真实窗口验收（boot/e2e/s2–s5/drop 像素�
 ├── VERSION             发布版本（与 app/version.rkt / CHANGELOG 对齐）
 ├── glaze.rktd          glaze 应用清单（schema-module/binding/baseline）
 ├── glaze-schema.json   RPC 面基线
-├── app/backend.rkt     类型化 RPC 后端入口（装配领域层）
+├── app/direct-api.rkt  JSON API 入口
+├── app/api-values.rkt  应用 DTO 与 JSON 转换
+├── app/services.rkt    应用服务（装配领域层）
 ├── app/updater.rkt     在线更新（签名 manifest 校验 + 下载 mechanics）
 ├── host/main.rkt       glaze 载体入口（typed routes + 运行时装配 public/）
 ├── host/web/           单一 web UI（index.html / app.css / app.js）

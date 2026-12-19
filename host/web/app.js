@@ -651,7 +651,7 @@ async function boot() {
   $("#readTheme").value = readTheme;
   applyI18n(); applyTheme(); renderLibrary();
   wire(); wireS4(); wireDrop(); wireAgent();
-  try { agentSnap = await rpc("agent-state"); renderAgentChrome(); } catch (_) {}
+  try { if (await readAgentSnapshot()) renderAgentChrome(); } catch (_) {}
   if (e2e) {
     const gate = await post("/api/host/e2e", {});
     if (gate.json && gate.json.enabled) {
@@ -880,7 +880,7 @@ async function showSettings() {
   $("#testMsg").hidden = true; $("#savedMsg").hidden = true;
   $("#statusText").textContent = t("ui.settings.privacy");
   try {
-    agentSnap = await rpc("agent-state");
+    await readAgentSnapshot();
     renderAgentSettings();
     renderAgentChrome();
   } catch (_) {}
@@ -1224,18 +1224,48 @@ function download(name, text, type) {
   const a = document.createElement("a"); a.href = u; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
-function stopAgentPoll() { if (agentTimer) { clearInterval(agentTimer); agentTimer = null; } }
+// Serialize snapshot reads against mutations. In-flight polls from before an
+// action must not overwrite that action's newer snapshot.
+let agentRevision = 0;
+let agentMutations = 0;
+let agentPollBusy = false;
+function stopAgentPoll() {
+  if (agentTimer) { clearInterval(agentTimer); agentTimer = null; }
+  agentRevision++;
+}
+async function readAgentSnapshot() {
+  if (agentMutations) return null;
+  const revision = ++agentRevision;
+  const snap = await rpc("agent-state");
+  if (revision !== agentRevision || agentMutations) return null;
+  agentSnap = snap;
+  return snap;
+}
 function startAgentPoll() {
   stopAgentPoll();
   agentTimer = setInterval(async () => {
-    try { agentSnap = await rpc("agent-state"); renderAgent(); } catch (_) {}
+    if (agentPollBusy || agentMutations) return;
+    agentPollBusy = true;
+    try {
+      const snap = await readAgentSnapshot();
+      if (snap) {
+        renderAgent();
+        if (!snap.task || snap.task.status !== "running") stopAgentPoll();
+      }
+    } catch (_) {} finally { agentPollBusy = false; }
   }, 300);
 }
 async function agentAct(name, args) {
-  const snap = await rpc(name, args || {});
-  agentSnap = snap;
-  renderAgent();
-  return snap;
+  const revision = ++agentRevision;
+  agentMutations++;
+  try {
+    const snap = await rpc(name, args || {});
+    if (revision === agentRevision) {
+      agentSnap = snap;
+      renderAgent();
+    }
+    return snap;
+  } finally { agentMutations--; }
 }
 function agentGrantSummary() {
   const g = agentSnap && agentSnap.grant;
@@ -1260,7 +1290,8 @@ function showAgent() {
   return refreshAgentState();
 }
 async function refreshAgentState() {
-  agentSnap = await rpc("agent-state");
+  const snap = await readAgentSnapshot();
+  if (!snap) return;
   renderAgent();
   if (agentSnap.task && agentSnap.task.status === "running") startAgentPoll();
   else stopAgentPoll();
@@ -2083,21 +2114,23 @@ async function runAgentStage() {
       keywords: "测量 条件",
       docs: ["lab-a", "lab-b"] });
     if (!snap.task || snap.task.status !== "running") throw new Error("task not running");
-    startAgentPoll();
+    stopAgentPoll(); // this journey owns polling; avoid competing snapshots
     return snap.task.phase;
   });
   await step("review", async () => {
     const deadline = performance.now() + 30000;
     while (performance.now() < deadline) {
-      const snap = await rpc("agent-state");
-      agentSnap = snap; renderAgent();
-      if (["review", "completed", "no-results"].indexOf(snap.task.status) >= 0) break;
+      const snap = await readAgentSnapshot();
+      if (snap) {
+        renderAgent();
+        if (["review", "completed", "no-results", "failed"].includes(snap.task.status)) break;
+      }
       await new Promise(r => setTimeout(r, 150));
     }
     if (["review", "completed", "no-results"].indexOf(agentSnap.task.status) < 0)
       throw new Error("task stuck at " + agentSnap.task.status);
     const pending = (agentSnap.proposals || []).filter(p => p.status === "pending");
-    if (!pending.length) throw new Error("no proposals");
+    if (!pending.length) throw new Error("no proposals: " + JSON.stringify({ status: agentSnap.task.status, phase: agentSnap.task.phase, keywords: agentSnap.task.keywords, docs: agentSnap.task.docs, evidence: agentSnap.evidence.length, audit: agentSnap.audit.slice(-5).map(a => ({ action: a.action, message: a.message })) }));
     return pending.length;
   });
   await step("proposal-note", async () => {

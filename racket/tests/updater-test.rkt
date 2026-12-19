@@ -155,6 +155,16 @@
       (lambda () (write-json (hasheq 'rolloutBucket 42))))
     (check-equal? (rollout-bucket) 42))
 
+  (test-case "rollout bookkeeping preserves existing update timestamp"
+    (define path (build-path (config-dir-path) "updater.json"))
+    (call-with-output-file path #:exists 'truncate/replace
+      (lambda (out) (write-json (hasheq 'lastUpdateCheckAt 12345) out)))
+    (define bucket (rollout-bucket))
+    (check-equal? (last-update-check-at) 12345)
+    (check-equal? (rollout-bucket) bucket)
+    (check-equal? (call-with-input-file path read-json)
+                  (hasheq 'lastUpdateCheckAt 12345 'rolloutBucket bucket)))
+
   (test-case "corrupt updater.json degrades to empty prefs, not a crash"
     (with-output-to-file (build-path (config-dir-path) "updater.json")
       #:exists 'truncate/replace

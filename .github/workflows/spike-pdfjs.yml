@@ -10,10 +10,6 @@ on:
 
 env:
   GLAZE_PIN: f23a4049621565b838e6183e83da9f7c526d1aba
-  GLAZE_RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
-  # The Windows verified-TLS installer reads RIVET_PIN; the spike pins the
-  # rivet revision glaze itself is built against (same pairing as podlens).
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
   # GPU-less hosted runners have no DRI3 device; WebKitGTK must fall back
   # to the software path or webview startup crashes (glaze docs/ci.md).
   WEBKIT_DISABLE_DMABUF_RENDERER: '1'
@@ -50,12 +46,11 @@ jobs:
       - name: Install pinned Glaze (Windows, verified TLS)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: racket scripts/ci-install-windows-deps.rkt --glaze
-      - name: Install pinned Rivet + Glaze (catalog)
+        run: racket scripts/ci-install-windows-deps.rkt --glaze-only
+      - name: Install pinned Glaze (catalog)
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
           raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
       - name: Linux webview runtime deps
         if: runner.os == 'Linux'

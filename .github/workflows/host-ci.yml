@@ -1,6 +1,6 @@
 name: glaze carrier
 
-# #75 S1: the glaze carrier + 34-RPC surface over rivet/bridge on every
+# Direct Glaze carrier and application API on every
 # declared platform. Route-surface gate + real-window journey evidence
 # (PNG + typed report), no host AX dependency.
 on:
@@ -10,10 +10,7 @@ on:
 
 env:
   GLAZE_PIN: f23a4049621565b838e6183e83da9f7c526d1aba
-  # rivet/bridge landed in turlamai/rivet#493 (glaze#159 extraction).
-  GLAZE_RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
-  # The Windows verified-TLS installer reads RIVET_PIN; the carrier pins the
-  # rivet revision glaze itself is built against (same pairing as podlens).
+  # Temporary application updater dependency only; Glaze has no Rivet dependency.
   RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
   # GPU-less hosted runners have no DRI3 device; WebKitGTK must fall back
   # to the software path or webview startup crashes (glaze docs/ci.md).
@@ -34,7 +31,7 @@ jobs:
       - name: Install pinned Rivet + Glaze (catalog)
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${RIVET_PIN}"
           raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
           raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
       - name: Glaze schema baseline must be committed current
@@ -42,7 +39,7 @@ jobs:
         run: |
           raco glaze schema write
           git diff --exit-code -- glaze-schema.json
-      - name: Route surface vs rivet-schema.json
+      - name: Route surface vs api-contract.json
         shell: bash
         run: python scripts/check-rpc-surface.py
 
@@ -82,7 +79,7 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${RIVET_PIN}"
           raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
           raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
       - name: Linux webview runtime deps

@@ -16,7 +16,7 @@ concurrency:
 
 # The glaze pin lives in host-ci.yml (single source of truth); validate reads
 # it once and every build job consumes the output. The engine (racket/) still
-# tests against rivet in CI, but release packaging is glaze-only since #75
+# The Glaze carrier packages the app; the legacy updater is a temporary runtime dependency.
 # S6 retired the three native host legs.
 jobs:
   validate:

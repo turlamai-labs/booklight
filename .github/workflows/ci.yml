@@ -27,6 +27,8 @@ jobs:
         run: python3 -m unittest discover -s scripts/tests -p 'test_release_signing.py'
       - name: Prevent book library / reading analytics regression
         run: node scripts/check-file-first.mjs
+      - name: Prevent legacy framework dependency regression
+        run: python3 scripts/check-legacy-dependencies.py
 
   racket-tests:
     strategy:

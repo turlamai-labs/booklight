@@ -31,7 +31,7 @@ Booklight 是 macOS、Windows、Linux 上的 PDF / EPUB 阅读器与轻量 PDF �
 （系统 WebView + 内嵌 Racket CS runtime）上，macOS、Windows、Linux 共用同一界面。
 PDF 渲染用 pdf.js；页级手术留在自研 Racket 读写器（`racket/booklight/pdfdoc.rkt`）。
 
-一份 Racket 领域核心经类型化 RPC（RVT1）连接载体。RPC 契约只有一套
+一份 Racket 领域核心经 Glaze 类型化 API 直接连接载体。RPC 契约只有一套
 （`glaze-schema.json`）：旧书库端点已移除，载体使用当前 schema。
 
 ```bash

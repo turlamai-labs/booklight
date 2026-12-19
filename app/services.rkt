@@ -1,30 +1,14 @@
 #lang racket/base
 
-;; PDFGist Rivet backend: the hosts' single data channel. Everything that
-;; lived in the old Rust backend (AI streaming, settings, annotations store,
-;; recents) plus what is naturally server-side in the new architecture
-;; (prompt assembly, provider presets, URL normalization, SSE decode).
-;;
-;; Streaming model: translate-text/summarize-text/chat return a StreamStart
-;; immediately and run the HTTP stream on a worker thread that emits
-;; stream-chunk events, then exactly one terminal event:
-;;   - stream-done  after [DONE]/EOF, or after stop-stream cancelled it
-;;   - stream-error with the provider error message on failure
-;; If the host cancels the RPC itself (RVT1 cancel), Rivet tears down the
-;; request custodian, the worker dies with it, and Rivet reports the
-;; "request cancelled" error — no terminal event is emitted in that path.
-;;
-;; Scaling conventions at the RPC boundary (RVT1 has no floats):
-;;   - RecentEntry.scroll-ratio-scaled = round(scroll_ratio * 100000)
-;;   - RecentEntry.last-read-ms        = last_read (unix s) * 1000
-;; Annotations cross as raw JSON bytes, so annotation rects keep their
-;; page-space floats verbatim; no milli-unit conversion applies there.
+;; Booklight application services. Streaming workers emit JSON DTOs via a
+;; service-owned event sink; stop-stream cancels the worker custodian.
+;; Preserve existing scaled integer values and annotation byte formats.
 
 (require json
          racket/file
          racket/list
          racket/string
-         rivet/backend
+         "api-values.rkt"
          (rename-in "../racket/booklight/agent.rkt"
                     (agent-export-record agent-session-export))
          (prefix-in epub: "../racket/booklight/epub.rkt")
@@ -39,15 +23,61 @@
          "updater.rkt"
          "version.rkt")
 
-(provide start
-         start-stdio)
+(provide service-annotation-recovery-pending
+         service-chat
+         service-check-updates
+         service-edit-append-doc
+         service-edit-bake-text
+         service-edit-delete-pages
+         service-edit-extract-pages
+         service-edit-insert-blank-after
+         service-edit-rotate-pages
+         service-epub-chapter-html
+         service-epub-chapter-text
+         service-epub-doc-text
+         service-epub-open
+         service-export-annotations
+         service-get-annotations
+         service-get-recents
+         service-get-settings
+         service-initialize
+         service-list-presets
+         service-load-annotations
+         service-preview-ai-send
+         service-save-api-key
+         service-save-reading-prefs
+         service-save-settings
+         service-set-annotations
+         service-set-locale
+         service-split-paragraphs
+         service-start-download
+         service-stop-stream
+         service-summarize-text
+         service-test-connection
+         service-translate-text
+         service-update-recents
+         service-update-state
+         service-agent-state
+         service-agent-connect
+         service-agent-revoke
+         service-agent-start
+         service-agent-stop
+         service-agent-takeover
+         service-agent-resume
+         service-agent-new-task
+         service-agent-update-proposal
+         service-agent-propose-layout
+         service-agent-reject-proposal
+         service-agent-reject-selected
+         service-agent-apply-preview
+         service-agent-apply
+         service-agent-undo
+         service-agent-refresh-proposals
+         service-agent-export-record
+         set-service-event-sink! start-services! stop-services! call-with-service-lifetime)
 
 ;; ---- schema ----
 
-(define-enum TargetLanguage (zh zh-hant en ja ko fr de es))
-(define-enum SummarizeMode (page selection doc))
-(define-enum AISendAction (translate summarize chat))
-(define-enum AISendScope (selection page chapter document))
 
 ;; A network request is never started by this RPC.  The native hosts use the
 ;; returned, backend-counted values to present a native confirmation surface
@@ -55,82 +85,36 @@
 ;; Unicode characters in the exact user-content strings that the subsequent
 ;; RPC receives (Booklight's own provider instructions are intentionally not
 ;; presented as document content).
-(define-record AISendPreview
-  ([action : AISendAction]
-   [scope : AISendScope]
-   [content-chars : Int64]
-   [history-chars : Int64]
-   [message-chars : Int64]
-   [total-chars : Int64]))
-
-(define-record ProviderPreset
-  ([id : String]
-   [label : String]
-   [base-url : String]
-   [default-model : String]
-   [needs-key : Bool]))
-
-(define-record RecentEntry
-  ([path : String]
-   [page : Int64]
-   [scroll-ratio-scaled : Int64]
-   [last-read-ms : Int64]))
-
-;; Reading-theme values mirror the settings store: system follows the
 ;; effective app appearance, paper/night force the light/dark reader page
-;; surface. Font scale crosses as permille because RVT1 has no floats.
-(define-enum ReadingTheme (system paper night sepia))
+;; surface. Font scale crosses as permille for the stable API contract.
 
-(define-record SettingsView
-  ([provider : String]
-   [base-url : String]
-   [model : String]
-   [target-language : TargetLanguage]
-   [view-mode : String]
-   [annotation-sidecar : Bool]
-   [reading-theme : ReadingTheme]
-   [reading-font-scale-permille : Int64]
-   [has-api-key : Bool]
-   [recent : (List RecentEntry)]))
-
-(define-record SettingsUpdate
-  ([provider : String]
-   [base-url : String]
-   [model : String]
-   [target-language : TargetLanguage]
-   [view-mode : String]
-   [annotation-sidecar : Bool]))
-
-(define-record AnnotationDocument
-  ([data : Bytes]
-   [recovery-pending : Bool]))
-
-(define-record StreamStart ([request-id : Int64]))
-
-(define-record TestResult
-  ([ok : Bool]
-   [error : (Optional String)]
-   [models : (Optional (List String))]))
-
-(define-record StreamChunk
-  ([request-id : Int64]
-   [delta : String]
-   [is-reasoning : Bool]))
-
-(define-record StreamDone ([request-id : Int64]))
-
-(define-record StreamError
-  ([request-id : Int64]
-   [message : String]))
-
-(define-event stream-chunk : StreamChunk)
-(define-event stream-done : StreamDone)
-(define-event stream-error : StreamError)
 
 ;; Hosts can read the active backend locale (zh default); set-locale updates
 ;; it. The state is named backend-locale because the C++ name of the `locale`
 ;; setter (set_locale) collided with the set-locale RPC.
-(define-state backend-locale : String "zh")
+;; Application-owned workers must outlive the HTTP/native request that
+;; launched them. Do not inherit a short-lived request custodian.
+(define service-owner-lock (make-semaphore 1))
+(define service-owner (box #f))
+(define application-parent (current-custodian))
+(define (start-services!)
+  (call-with-semaphore
+   service-owner-lock
+   (lambda ()
+     (unless (unbox service-owner)
+       (set-box! service-owner (make-custodian application-parent)))))
+  (void))
+(define (call-with-service-lifetime thunk)
+  (define owner
+    (call-with-semaphore service-owner-lock (lambda () (unbox service-owner))))
+  (unless owner (error 'api "application services not started"))
+  (parameterize ([current-custodian owner]) (thunk)))
+
+(define service-event-sink (box void))
+(define (set-service-event-sink! sink) (set-box! service-event-sink sink))
+(define (stream-chunk value) ((unbox service-event-sink) "stream-chunk" (encode-value 'StreamChunk value)))
+(define (stream-done value) ((unbox service-event-sink) "stream-done" (encode-value 'StreamDone value)))
+(define (stream-error value) ((unbox service-event-sink) "stream-error" (encode-value 'StreamError value)))
 
 ;; ---- stream bookkeeping ----
 ;;
@@ -236,13 +220,13 @@
 ;; ---- RPCs ----
 
 ;; Ensures the config directory exists; cheap warm-up for hosts.
-(define-rpc (initialize : Void)
+(define (service-initialize)
   ;; Startup must never clone a legacy settings tree or materialize a shelf.
   ;; Existing user files/configuration remain in place; no implicit migration.
   (make-directory* (config-dir-path))
   (void))
 
-(define-rpc (list-presets : (List ProviderPreset))
+(define (service-list-presets)
   (for/list ([preset (in-list all-provider-presets)])
     (ProviderPreset
      (provider-preset-id preset)
@@ -254,10 +238,7 @@
 
 ;; Parity with list_models in llm.rs: a GET /models round trip. `model` is
 ;; accepted for future validation but the old connection test never used it.
-(define-rpc (test-connection [base-url : String]
-                             [api-key : String]
-                             [model : String]
-                             : TestResult)
+(define (service-test-connection base-url api-key model)
   (with-handlers
       ([exn:fail?
         (lambda (e) (TestResult #f (exn-message e) (void)))])
@@ -267,12 +248,7 @@
 ;; Describe the user-provided data that a host is about to send.  History is
 ;; the same [role content] shape accepted by chat; only the content element is
 ;; user data, while the role is transport metadata.
-(define-rpc (preview-ai-send [action : AISendAction]
-                             [scope : AISendScope]
-                             [content-text : String]
-                             [history : (List (List String))]
-                             [user-message : String]
-                             : AISendPreview)
+(define (service-preview-ai-send action scope content-text history user-message)
   (define content-chars (string-length content-text))
   (define history-chars
     (for/sum ([message (in-list history)]
@@ -282,16 +258,12 @@
   (AISendPreview action scope content-chars history-chars message-chars
                  (+ content-chars history-chars message-chars)))
 
-(define-rpc (translate-text [text : String]
-                            [target : TargetLanguage]
-                            : StreamStart)
+(define (service-translate-text text target)
   (define lang
     (language-code->name (symbol->string (enum-case target))))
   (launch-llm-stream! (prompts:translate-messages text lang)))
 
-(define-rpc (summarize-text [text : String]
-                            [mode : SummarizeMode]
-                            : StreamStart)
+(define (service-summarize-text text mode)
   (define lang (settings-language-name))
   (define messages
     (case (enum-case mode)
@@ -302,14 +274,8 @@
 
 ;; context-label feeds the `=== 文档内容（label）===` header so the prompt
 ;; matches the old UI byte for byte (第 N 页 / 选区 / 全文前 N 页).
-;; History elements cross the wire as [role content] pairs: Rivet converts
-;; named records only at the top level of an argument, so a
-;; (List (List String)) shape is what the generated clients produce.
-(define-rpc (chat [context-text : String]
-                  [context-label : String]
-                  [history : (List (List String))]
-                  [user-message : String]
-                  : StreamStart)
+;; History uses [role content] pairs to preserve the public JSON contract.
+(define (service-chat context-text context-label history user-message)
   (define lang (settings-language-name))
   (define history-pairs
     (for/list ([message (in-list history)]
@@ -321,7 +287,7 @@
 
 ;; Cancels one in-flight stream. Unknown/finished ids are a no-op (parity
 ;; with llm_stop in the old stack).
-(define-rpc (stop-stream [request-id : Int64] : Void)
+(define (service-stop-stream request-id)
   (define entry
     (with-streams-lock
      (lambda ()
@@ -338,16 +304,16 @@
   (void))
 
 ;; Pure helper for the host-side bilingual paragraph view.
-(define-rpc (split-paragraphs [text : String] : (List String))
+(define (service-split-paragraphs text)
   (prompts:split-paragraphs text))
 
-(define-rpc (get-settings : SettingsView)
+(define (service-get-settings)
   (settings->view (load-settings)))
 
 ;; Preserves the stored api key and recents; hosts never send secrets here.
 ;; Reading prefs have their own narrow RPC (save-reading-prefs) so the
 ;; A+/A- steps never round-trip the full settings record.
-(define-rpc (save-settings [update : SettingsUpdate] : SettingsView)
+(define (service-save-settings update)
   (define lang-name
     (language-code->name
      (symbol->string (enum-case (record-ref update 'target-language)))))
@@ -370,9 +336,7 @@
 
 ;; Reading page surface + EPUB font scale, writable independently of the
 ;; full settings pane (the typography buttons fire per click).
-(define-rpc (save-reading-prefs [theme : ReadingTheme]
-                                [font-scale-permille : Int64]
-                                : SettingsView)
+(define (service-save-reading-prefs theme font-scale-permille)
   (define updated
     (update-settings!
      (lambda (current)
@@ -388,23 +352,21 @@
 
 ;; The key is written through the secure-store seam (settings.rkt) and never
 ;; echoed back: get-settings only reports has-api-key.
-(define-rpc (save-api-key [key : String] : Void)
+(define (service-save-api-key key)
   (update-settings!
    (lambda (current) (set-api-key! current key)))
   (void))
 
 ;; Annotations cross the boundary as validated JSON bytes, so the on-disk
 ;; format (including page-space float rects) stays byte-compatible with v1.
-(define-rpc (get-annotations [pdf-path : String] [sidecar : Bool] : Bytes)
+(define (service-get-annotations pdf-path sidecar)
   (annotations:load-document-bytes pdf-path sidecar))
 
 ;; New hosts load the bytes and their recovery state atomically. Keeping this
 ;; as one request matters for single-channel embedded transports and also
 ;; prevents an external writer from changing which copy wins between two
 ;; separate reads. The older narrow RPCs remain for compatible clients.
-(define-rpc (load-annotations [pdf-path : String]
-                              [sidecar : Bool]
-                              : AnnotationDocument)
+(define (service-load-annotations pdf-path sidecar)
   (AnnotationDocument
    (annotations:load-document-bytes pdf-path sidecar)
    (annotations:annotation-recovery-pending? pdf-path sidecar)))
@@ -413,29 +375,21 @@
 ;; from an app-owned recovery draft.  The bytes still come from
 ;; get-annotations so the established data format and old clients remain
 ;; compatible; this narrow status RPC only drives visible retry/export UI.
-(define-rpc (annotation-recovery-pending [pdf-path : String]
-                                         [sidecar : Bool]
-                                         : Bool)
+(define (service-annotation-recovery-pending pdf-path sidecar)
   (annotations:annotation-recovery-pending? pdf-path sidecar))
 
-(define-rpc (set-annotations [pdf-path : String]
-                             [sidecar : Bool]
-                             [data : Bytes]
-                             : Void)
+(define (service-set-annotations pdf-path sidecar data)
   (annotations:store-document-bytes! pdf-path sidecar data)
   (void))
 
 ;; The host sends the annotation document it currently holds (unsaved
 ;; edits included — no flush race) and gets back a Markdown digest.
-(define-rpc (export-annotations [data : Bytes] [title : String] : String)
+(define (service-export-annotations data title)
   (annotations:document-bytes->markdown data title))
 
 ;; scroll-ratio-scaled: round(ratio * 100000); last-read-ms: unix seconds on
 ;; disk multiplied by 1000 on the wire.
-(define-rpc (update-recents [path : String]
-                            [page : Int64]
-                            [scroll-ratio-scaled : Int64]
-                            : Void)
+(define (service-update-recents path page scroll-ratio-scaled)
   (define ratio
     (min 1.0
          (max 0.0 (/ (exact->inexact scroll-ratio-scaled) 100000.0))))
@@ -458,7 +412,7 @@
   (void))
 
 ;; Recents come back newest-first (storage order).
-(define-rpc (get-recents : (List RecentEntry))
+(define (service-get-recents)
   (map recent-entry->dto (settings-recent-files (load-settings))))
 
 ;; The retired bookshelf RPC surface (library-import / get-library /
@@ -470,24 +424,13 @@
 ;; library.json files are deliberately left untouched for manual recovery.
 
 ;; Backend-side error/status strings follow this locale ("zh" | "en").
-(define-rpc (set-locale [code : String] : Void)
+(define (service-set-locale code)
   (set-locale! code)
-  (state-set! backend-locale code)
   (void))
 
 ;; ---- EPUB reading (domain parses, hosts render) ----
 
-(define-record EpubTocItem
-  ([title : String]
-   [chapter : Int64]      ; 1-based spine index
-   [level : Int64]))
-
-(define-record EpubView
-  ([title : String]
-   [chapters : Int64]
-   [toc : (List EpubTocItem)]))
-
-(define-rpc (epub-open [path : String] : EpubView)
+(define (service-epub-open path)
   (define book (epub:open-epub (file->bytes path) path))
   (EpubView
    (epub:epub-book-title book)
@@ -498,57 +441,40 @@
         (epub:epub-book-toc book))))
 
 ;; sanitized chapter body HTML; the host wraps it with the reading CSS
-(define-rpc (epub-chapter-html [path : String] [index : Int64] : Bytes)
+(define (service-epub-chapter-html path index)
   (epub:epub-chapter-html (epub:open-epub (file->bytes path) path) index))
 
 ;; plain chapter text — selection/chapter AI scope and whole-book search
-(define-rpc (epub-chapter-text [path : String] [index : Int64] : String)
+(define (service-epub-chapter-text path index)
   (epub:epub-chapter-text (epub:open-epub (file->bytes path) path) index))
 
 ;; v1 getDocText: first N chapters, each capped, "--- 第 i 章 ---" separators
-(define-rpc (epub-doc-text [path : String]
-                           [max-chapters : Int64]
-                           [cap-chars : Int64]
-                           : String)
+(define (service-epub-doc-text path max-chapters cap-chars)
   (epub:epub-doc-text (epub:open-epub (file->bytes path) path)
                       max-chapters cap-chars))
 
 ;; ---- page-level editing (issue #1: the domain layer owns PDF surgery;
 ;; hosts render and save, never reimplement) ----
 
-(define-record EditTextBox
-  ([page : Int64]
-   [x-ratio-milli : Int64]   ; 0..1000
-   [y-ratio-milli : Int64]
-   [text : String]
-   [size : Int64]))          ; points
 
 ;; All editors take the source path (backend reads the bytes) and return
 ;; the edited document as bytes — the host decides where to save them.
-(define-rpc (edit-delete-pages [path : String] [pages : (List Int64)] : Bytes)
+(define (service-edit-delete-pages path pages)
   (pdfedit:edit-delete-pages (file->bytes path) pages))
 
-(define-rpc (edit-rotate-pages [path : String]
-                               [pages : (List Int64)]
-                               [delta : Int64]
-                               : Bytes)
+(define (service-edit-rotate-pages path pages delta)
   (pdfedit:edit-rotate-pages (file->bytes path) pages delta))
 
-(define-rpc (edit-insert-blank-after [path : String] [page : Int64] : Bytes)
+(define (service-edit-insert-blank-after path page)
   (pdfedit:edit-insert-blank-after (file->bytes path) page))
 
-(define-rpc (edit-extract-pages [path : String] [pages : (List Int64)] : Bytes)
+(define (service-edit-extract-pages path pages)
   (pdfedit:edit-extract-pages (file->bytes path) pages))
 
-(define-rpc (edit-append-doc [path : String] [other-path : String] : Bytes)
+(define (service-edit-append-doc path other-path)
   (pdfedit:edit-append-doc (file->bytes path) (file->bytes other-path)))
 
-(define-rpc (edit-bake-text [path : String]
-                            [watermark-text : String]
-                            [watermark-size : Int64]
-                            [watermark-opacity-milli : Int64]
-                            [boxes : (List EditTextBox)]
-                            : Bytes)
+(define (service-edit-bake-text path watermark-text watermark-size watermark-opacity-milli boxes)
   (pdfedit:edit-bake-text (file->bytes path)
                           #:watermark-text watermark-text
                           #:watermark-size watermark-size
@@ -575,7 +501,7 @@
 
 (define auto-check-interval-seconds (* 24 60 60))
 
-(define-rpc (check-updates [force : Bool] : Bytes)
+(define (service-check-updates force)
   (define last (last-update-check-at))
   (define throttled
     (and (not force)
@@ -585,123 +511,22 @@
       (jsexpr->bytes (hasheq 'status "throttled"))
       (jsexpr->bytes (perform-check!))))
 
-(define-rpc (start-download : Void)
+(define (service-start-download)
   (start-download!)
   (void))
 
-(define-rpc (update-state : Bytes)
+(define (service-update-state)
   (jsexpr->bytes (update-state-snapshot)))
 
 ;; ---- agent tasks (session-scoped demo engine, AGENT-INTERFACE.md §12) ----
 
-;; RVT1 has no floats: anchor rects cross as normalized CropBox milli-units
+;; Anchor rects use normalized CropBox milli-units
 ;; (0..1000, top-left origin). Status/type enums project as strings. The
 ;; engine owns all state; these RPCs are thin typed wrappers.
 
-(define-enum AgentTaskStatus (running review completed paused cancelled failed no-results))
-(define-enum AgentProposalType (annotation layout))
-(define-enum AgentProposalStatus (pending applied rejected undone))
 
-(define-record AgentBlock
-  ([page : Int64]
-   [title : String]
-   [text : String]
-   [rect-milli : (List Int64)]))
-
-(define-record AgentDocInfo
-  ([id : String]
-   [name : String]
-   [pages : Int64]
-   [revision : Int64]
-   [blocks : (List AgentBlock)]))
-
-(define-record AgentGrant
-  ([docs : (List String)]
-   [read : Bool]
-   [annotate : Bool]
-   [edit : Bool]))
-
-(define-record AgentAnchor
-  ([document-id : String]
-   [revision : Int64]
-   [page-index : Int64]
-   [page-label : String]
-   [rect-milli : (List Int64)]
-   [quote : String]))
-
-(define-record AgentEvidence
-  ([id : String]
-   [document-id : String]
-   [anchor : AgentAnchor]))
-
-(define-record AgentProposal
-  ([id : String]
-   [type : AgentProposalType]
-   [document-id : String]
-   [base-revision : Int64]
-   [anchor : AgentAnchor]
-   [note : String]
-   [before : (Optional String)]
-   [after : (Optional String)]
-   [selected : Bool]
-   [status : AgentProposalStatus]))
-
-(define-record AgentPageNote
-  ([document-id : String]
-   [page : Int64]
-   [note : String]))
-
-(define-record AgentLayoutState
-  ([key : String]
-   [value : String]))
-
-(define-record AgentTransaction
-  ([id : String]
-   [proposal-count : Int64]
-   [documents : (List String)]
-   [after-revisions : (List Int64)]))
-
-(define-record AgentAuditEntry
-  ([id : String]
-   [at-ms : Int64]
-   [task-id : String]
-   [action : String]
-   [message : String]))
-
-(define-record AgentTaskView
-  ([id : String]
-   [objective : String]
-   [keywords : String]
-   [docs : (List String)]
-   [status : AgentTaskStatus]
-   [phase : Int64]
-   [error : (Optional String)]))
-
-(define-record AgentSnapshot
-  ([connected : Bool]
-   [grant : AgentGrant]
-   [grant-version : Int64]
-   [docs : (List AgentDocInfo)]
-   [task : (Optional AgentTaskView)]
-   [evidence : (List AgentEvidence)]
-   [proposals : (List AgentProposal)]
-   [notes : (List AgentPageNote)]
-   [layouts : (List AgentLayoutState)]
-   [transactions : (List AgentTransaction)]
-   [audit : (List AgentAuditEntry)]))
-
-;; The apply-review plan: what the confirm dialog shows, plus `blocked` —
 ;; a localized staleness message that replaces the whole plan when the
 ;; proposals can no longer be located reliably.
-(define-record AgentApplyPlan
-  ([blocked : (Optional String)]
-   [annotation-count : Int64]
-   [layout-count : Int64]
-   [documents : (List String)]
-   [revisions : (List Int64)]
-   [one-time : Bool]
-   [grant-version : Int64]))
-
 (define (agent-block->dto b)
   (AgentBlock (agent-block-page b)
               (agent-block-title b)
@@ -791,10 +616,10 @@
                  (map agent-tx->dto (hash-ref snap 'transactions))
                  (map agent-audit->dto (hash-ref snap 'audit))))
 
-(define-rpc (agent-state : AgentSnapshot)
+(define (service-agent-state)
   (agent-snapshot->dto (agent-snapshot)))
 
-(define-rpc (agent-connect [grant : AgentGrant] : AgentSnapshot)
+(define (service-agent-connect grant)
   (agent-snapshot->dto
    (agent-connect!
     (record-ref grant 'docs)
@@ -802,47 +627,41 @@
     (record-ref grant 'annotate)
     (record-ref grant 'edit))))
 
-(define-rpc (agent-revoke : AgentSnapshot)
+(define (service-agent-revoke)
   (agent-snapshot->dto (agent-revoke!)))
 
-(define-rpc (agent-start [objective : String]
-                         [keywords : String]
-                         [docs : (List String)]
-                         : AgentSnapshot)
+(define (service-agent-start objective keywords docs)
   (agent-snapshot->dto
    (agent-start! objective keywords docs)))
 
-(define-rpc (agent-stop : AgentSnapshot)
+(define (service-agent-stop)
   (agent-snapshot->dto (agent-stop!)))
 
-(define-rpc (agent-takeover : AgentSnapshot)
+(define (service-agent-takeover)
   (agent-snapshot->dto (agent-takeover!)))
 
-(define-rpc (agent-resume : AgentSnapshot)
+(define (service-agent-resume)
   (agent-snapshot->dto (agent-resume!)))
 
-(define-rpc (agent-new-task : AgentSnapshot)
+(define (service-agent-new-task)
   (agent-snapshot->dto (agent-new-task!)))
 
-(define-rpc (agent-update-proposal [id : String]
-                                   [note : String]
-                                   [selected : Bool]
-                                   : AgentSnapshot)
+(define (service-agent-update-proposal id note selected)
   (agent-snapshot->dto (agent-update-proposal! id note selected)))
 
 ;; A duplicate layout proposal is not an error: the RPC returns the
 ;; unchanged snapshot and the UI (which holds it) surfaces the toast.
-(define-rpc (agent-propose-layout [evidence-id : String] : AgentSnapshot)
+(define (service-agent-propose-layout evidence-id)
   (agent-propose-layout! evidence-id)
   (agent-snapshot->dto (agent-snapshot)))
 
-(define-rpc (agent-reject-proposal [id : String] : AgentSnapshot)
+(define (service-agent-reject-proposal id)
   (agent-snapshot->dto (agent-reject-proposal! id)))
 
-(define-rpc (agent-reject-selected : AgentSnapshot)
+(define (service-agent-reject-selected)
   (agent-snapshot->dto (agent-reject-selected!)))
 
-(define-rpc (agent-apply-preview [ids : (List String)] : AgentApplyPlan)
+(define (service-agent-apply-preview ids)
   (define plan (agent-apply-preview! ids))
   (if (hash-ref plan 'blocked)
       (AgentApplyPlan (hash-ref plan 'blocked) 0 0 '() '() #f
@@ -855,35 +674,35 @@
                       (hash-ref plan 'one-time)
                       (hash-ref plan 'grant-version))))
 
-(define-rpc (agent-apply [ids : (List String)]
-                         [one-time : Bool]
-                         [grant-version : Int64]
-                         : AgentSnapshot)
+(define (service-agent-apply ids one-time grant-version)
   (agent-snapshot->dto
    (agent-apply! ids one-time grant-version)))
 
-(define-rpc (agent-undo : AgentSnapshot)
+(define (service-agent-undo)
   (agent-snapshot->dto (agent-undo!)))
 
-(define-rpc (agent-refresh-proposals : AgentSnapshot)
+(define (service-agent-refresh-proposals)
   (agent-snapshot->dto (agent-refresh-proposals!)))
 
 ;; JSON bytes of the whole session record (the §12 export path).
 ;; the RPC name collides with the engine function; the session exporter
 ;; is renamed on import so the handler calls the engine, not itself
-(define-rpc (agent-export-record : Bytes)
+(define (service-agent-export-record)
   (jsexpr->bytes (agent-session-export)))
 
-;; ---- transports ----
 
-;; Native embedded hosts pass anonymous pipe file descriptors here.
-(define (start in-fd out-fd)
-  (serve-fds in-fd out-fd))
-
-;; The managed development host speaks the exact same RVT1 protocol over
-;; stdin/stdout.
-(define (start-stdio)
-  (serve (current-input-port) (current-output-port)))
-
-(module+ main
-  (start-stdio))
+(define (stop-services!)
+  (define owner
+    (call-with-semaphore
+     service-owner-lock
+     (lambda ()
+       (define existing (unbox service-owner))
+       (set-box! service-owner #f)
+       existing)))
+  ;; Allow the managed updater to cancel and remove its partial artifact
+  ;; before terminating the application's remaining background resources.
+  (when owner
+    (dynamic-wind void reset-update-state!
+                  (lambda () (custodian-shutdown-all owner))))
+  (with-streams-lock (lambda () (hash-clear! streams)))
+  (void))

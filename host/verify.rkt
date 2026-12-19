@@ -13,7 +13,6 @@
          racket/port
          racket/runtime-path
          racket/string
-         (only-in rivet/bridge stop-bridge!)
          "main.rkt")
 
 (define-runtime-path evidence-dir "../.glaze/verify")
@@ -284,7 +283,7 @@
      (webview-close wv))))
 
 (stop)
-(stop-bridge!)
+(stop-engine!)
 (make-directory* evidence-dir)
 (call-with-output-file (build-path evidence-dir "booklight-host-report.json")
   (lambda (out)

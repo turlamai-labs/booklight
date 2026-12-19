@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Gate the glaze route surface against rivet-schema.json (#75 S1).
+"""Gate typed Glaze routes against the Booklight application API contract.
 
-rivet-schema.json is the single source of the RPC contract. The glaze
-carrier (host/main.rkt) must expose every RPC 1:1 — same names, same
-argument order, camelCase DTO keys, matching scalar types — and nothing
-else. Structured DTOs (records/lists) ride the transport's Value boundary;
-their shapes are enforced by rivet/bridge's schema codec from the same file.
+The application contract preserves DTOs and public signatures independently
+of the transport. Production dispatch lives in app/direct-api.rkt.
 
-Boundary conventions (declared on #75):
+Boundary conventions:
   * Bytes arguments/results ride base64 strings  -> glaze scalar String
   * enums project as record kinds in the schema  -> glaze scalar String
   * Void / record / list / Any                   -> glaze scalar Value
@@ -18,6 +15,7 @@ Run after any schema/route change:
 """
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -29,23 +27,23 @@ def camel(name: str) -> str:
 
 
 def main() -> int:
-    rivet = json.loads((ROOT / "rivet-schema.json").read_text(encoding="utf-8"))
+    contract = json.loads((ROOT / "api-contract.json").read_text(encoding="utf-8"))
     glaze = json.loads((ROOT / "glaze-schema.json").read_text(encoding="utf-8"))
     errors: list[str] = []
-    enum_names = {e["name"] for e in rivet.get("enums", [])}
+    enum_names = {e["name"] for e in contract.get("enums", [])}
 
-    def type_ok(rivet_t: dict, glaze_t: dict, where: str) -> None:
-        rk = rivet_t["kind"]
+    def type_ok(api_t: dict, glaze_t: dict, where: str) -> None:
+        rk = api_t["kind"]
         gk = glaze_t.get("kind")
-        if rk == "scalar" and rivet_t["name"] in ("String", "Int64", "Bool"):
-            if gk != "scalar" or glaze_t.get("name") != rivet_t["name"]:
-                errors.append(f"{where}: expected scalar {rivet_t['name']}, got {glaze_t}")
+        if rk == "scalar" and api_t["name"] in ("String", "Int64", "Bool"):
+            if gk != "scalar" or glaze_t.get("name") != api_t["name"]:
+                errors.append(f"{where}: expected scalar {api_t['name']}, got {glaze_t}")
             return
-        if rk == "scalar" and rivet_t["name"] == "Bytes":
+        if rk == "scalar" and api_t["name"] == "Bytes":
             if gk != "scalar" or glaze_t.get("name") != "String":
                 errors.append(f"{where}: Bytes must ride base64 String, got {glaze_t}")
             return
-        if rk == "record" and rivet_t["name"] in enum_names:
+        if rk == "record" and api_t["name"] in enum_names:
             if gk != "scalar" or glaze_t.get("name") != "String":
                 errors.append(f"{where}: enum must ride String, got {glaze_t}")
             return
@@ -53,13 +51,21 @@ def main() -> int:
             if gk != "optional":
                 errors.append(f"{where}: expected optional, got {glaze_t}")
                 return
-            type_ok(rivet_t["element"], glaze_t["element"], where + ".element")
+            type_ok(api_t["element"], glaze_t["element"], where + ".element")
             return
         # record / list / Any / Void ride GValue at the boundary.
         if gk != "scalar" or glaze_t.get("name") != "Value":
-            errors.append(f"{where}: expected Value boundary for {rivet_t}, got {glaze_t}")
+            errors.append(f"{where}: expected Value boundary for {api_t}, got {glaze_t}")
 
-    rpc_names = {r["name"] for r in rivet["rpcs"]}
+    rpc_names = {r["name"] for r in contract["rpcs"]}
+    source = (ROOT / "app/direct-api.rkt").read_text(encoding="utf-8")
+    handlers = re.findall(r"(?m)^  '([a-z0-9-]+) \(lambda \(args\)", source)
+    if len(handlers) != len(set(handlers)):
+        errors.append("duplicate application API handler")
+    for missing in sorted(rpc_names - set(handlers)):
+        errors.append(f"missing application API handler: {missing}")
+    for extra in sorted(set(handlers) - rpc_names):
+        errors.append(f"unexpected application API handler: {extra}")
     route_paths = {
         r["path"].lstrip("/")
         for r in glaze["routes"]
@@ -69,10 +75,10 @@ def main() -> int:
     for missing in sorted(expected_paths - route_paths):
         errors.append(f"missing glaze route: {missing}")
     for extra in sorted(route_paths - expected_paths):
-        errors.append(f"glaze route not in rivet-schema.json: {extra}")
+        errors.append(f"glaze route not in api-contract.json: {extra}")
 
     commands = {c["name"]: c for c in glaze["schema"]["commands"]}
-    for rpc in rivet["rpcs"]:
+    for rpc in contract["rpcs"]:
         name = rpc["name"]
         joined = camel(name)
         binding = "rpc" + joined[:1].upper() + joined[1:]

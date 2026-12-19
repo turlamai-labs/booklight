@@ -1,25 +1,7 @@
 #lang racket/base
 
-;; Booklight glaze carrier (#75 S1) — the single web UI's backend adapter.
-;;
-;; The Racket domain core (racket/) and the rivet backend (app/backend.rkt)
-;; are unchanged: this module drives the production backend over real
-;; in-process RVT1 frames through rivet/bridge (extracted upstream from
-;; Podlens, turlamai/glaze#159 -> turlamai/rivet#493) and exposes every
-;; registered RPC 1:1 as a typed glaze route. rivet-schema.json remains the
-;; single source of the RPC contract: the bridge codec converts camelCase
-;; JSON DTOs to field-ordered wire values and back (Bytes ride base64
-;; strings), and scripts/check-rpc-surface.py gates this route surface
-;; against the schema.
-;;
-;; Carrier decision (#75, declared on the issue): production runs glaze's
-;; first-class HTTP adapter on 127.0.0.1 with a per-launch token; the native
-;; GLZ1 carrier remains available for development (BOOKLIGHT_TRANSPORT=
-;; native). S1 ships the carrier + RPC surface + a harness probe page; the
-;; product web UI lands in S2.
-;;
-;; Run:  racket host/main.rkt
-;; Dev:  raco glaze dev  /  BOOKLIGHT_TRANSPORT=native for the GLZ1 carrier.
+;; Booklight Glaze carrier: direct application service calls (#107).
+;; Production HTTP and native GLZ1 share the same typed routes.
 
 (require glaze/app        ; run-app, open-app-window, current-app
          glaze/api        ; POST, GET, exn:fail:glaze:bad-param
@@ -34,68 +16,22 @@
          racket/runtime-path
          net/base64
          json
-         (prefix-in engine: "../app/backend.rkt")
-         "../app/version.rkt"
-         rivet/bridge)
+         (prefix-in engine: "../app/direct-api.rkt")
+         "../app/version.rkt")
 
-;; The route list schema tooling reads (glaze.rktd points here).
-;; start-engine! wires the codec to the in-process RVT1 transport — the
-;; app entry and the real-window verifier both call it; schema checks
-;; load this module without starting anything.
-(provide api start-engine! event-bus probe-dir assemble-public-dir host-capability)
-
-(define-runtime-path schema-path "../rivet-schema.json")
-(define schema (call-with-input-file schema-path read-json))
-(define codec (make-bridge-codec schema))
+(provide api start-engine! stop-engine! event-bus probe-dir assemble-public-dir host-capability)
 
 (define-runtime-path probe-dir "web")
 
 (define bus (make-event-bus))
 (define event-bus bus)
 
-;; ---- engine event relay -------------------------------------------------
-;; The backend really emits its three declared stream events. Relay each
-;; by name onto the glaze bus so both carriers push it to every window.
-;; Payloads must be JSON-serializable: normalize recursively (void → null)
-;; before broadcasting — a #<void> would kill an SSE connection mid-stream.
-(define (json-safe v)
-  (cond
-    [(void? v) 'null]
-    [(hash? v)
-     (for/hash ([(k val) (in-hash v)])
-       (values (if (symbol? k) k (json-safe k)) (json-safe val)))]
-    [(list? v) (map json-safe v)]
-    [(pair? v) (cons (json-safe (car v)) (json-safe (cdr v)))]
-    [else v]))
-
-(define engine-events '("stream-chunk" "stream-done" "stream-error"))
-
-(set-bridge-event-handler!
- (lambda (payload)
-   (match payload
-     [(list name data)
-      #:when (and (string? name) (member name engine-events))
-      (bus-broadcast! bus (string->symbol name) (json-safe data))]
-     [_ (bus-broadcast! bus 'engine-event (json-safe payload))])))
-
-;; ---- one RPC call, JSON in / JSON out ------------------------------------
+;; Direct JSON boundary: keep public errors and DTO shapes stable.
 (define (rpc/json name args)
-  (define sym (string->symbol name))
-  (define wire-args (bridge-codec-encode codec sym args))
-  (define-values (result err) (apply bridge-call name wire-args))
-  (when err
-    ;; The backend's message is the user-facing message (save-lifecycle
-    ;; contract). glaze answers plain exns with a generic "internal error"
-    ;; on both carriers; bad-param is the framework's typed channel whose
-    ;; message reaches the page (HTTP 400 / native invalid-args).
-    (raise (exn:fail:glaze:bad-param (format "~a" err) (current-continuation-marks))))
-  (bridge-codec-decode codec sym result))
-
-;; ---- typed RPC surface (1:1 with rivet-schema.json) ----------------------
-;; Structured DTOs (records/lists) ride GValue at the transport boundary;
-;; their shapes are enforced by the schema-driven codec, and the surface
-;; gate keeps names/arity/scalar types aligned with rivet-schema.json.
-;; Bytes arguments/results ride base64 strings (GString).
+  (with-handlers ([exn:fail? (lambda (e)
+                               (raise (exn:fail:glaze:bad-param
+                                       (exn-message e) (current-continuation-marks))))])
+    (engine:call-service/json name args)))
 
 (define-api-routes api-typed
   ;; lifecycle / settings
@@ -430,27 +366,14 @@
 (define (bad-param message)
   (raise (exn:fail:glaze:bad-param message (current-continuation-marks))))
 
-;; ---- in-process engine transport -----------------------------------------
-;; The backend serves RVT1 over a pipe pair inside this process: static
-;; require above keeps raco exe embedding working (a runtime dynamic-require
-;; cannot resolve source paths inside a distribution).
-(define engine-started? #f)
-
-(define (engine:start/ports)
-  (define-values (c2s-in c2s-out) (make-pipe))
-  (define-values (s2c-in s2c-out) (make-pipe))
-  (define t
-    (thread
-     (lambda ()
-       (parameterize ([current-input-port c2s-in]
-                      [current-output-port s2c-out])
-         (engine:start-stdio)))))
-  (values t s2c-in c2s-out))
-
+;; Application service lifecycle; events already carry JSON DTOs.
 (define (start-engine!)
-  (unless engine-started?
-    (start-bridge! engine:start/ports)
-    (set! engine-started? #t)))
+  (engine:start-services!)
+  (engine:set-service-event-sink!
+   (lambda (name payload) (bus-broadcast! bus (string->symbol name) payload))))
+(define (stop-engine!)
+  (engine:stop-services!)
+  (engine:set-service-event-sink! void))
 
 (module+ main
   (start-engine!)
@@ -470,5 +393,5 @@
      #:width 1200
      #:height 800
      #:app-id "booklight"))
-  (stop-bridge!)
+  (stop-engine!)
   (stop))

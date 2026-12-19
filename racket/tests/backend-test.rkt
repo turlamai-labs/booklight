@@ -1,10 +1,7 @@
 #lang racket/base
 
-;; Server-level RVT1 test: drives the real app/backend.rkt over a pipe pair
-;; (the same bytes a native host speaks) and a local fake OpenAI-compatible
-;; server on an ephemeral port. Covers the RPC surface, i18n defaults,
-;; stream-chunk/stream-done/stream-error events, stop-stream cancellation,
-;; annotations round-trips, and the recents trim policy.
+;; Direct API regression with a local fake OpenAI-compatible server.
+;; Retains settings, annotations, PDF/EPUB, Agent and streaming assertions.
 
 (require racket/bool
          racket/file
@@ -15,9 +12,11 @@
          racket/string
          racket/tcp
          rackunit
-         rivet/backend
-         rivet/protocol
-         "../../app/backend.rkt"
+         racket/async-channel
+         racket/match
+         net/base64
+         (only-in "../../app/api-values.rkt" record-fields)
+         "../../app/direct-api.rkt"
          "../booklight/fnv.rkt"
          "../booklight/settings.rkt")
 
@@ -143,45 +142,112 @@
                      (fake-handler cin cout))))
          (loop))))))
 
-;; ---- start the backend over pipes under the temp config dir ----
-
-(define-values (server-in client-out) (make-pipe))
-(define-values (client-in server-out) (make-pipe))
-(define server-thread
-  (parameterize ([current-config-dir temp-config])
-    (thread (lambda () (serve server-in server-out)))))
-
-(define hello (read-frame client-in))
-(check-equal? (frame-type hello) message:hello)
-
-(define next-id (box 0))
-
+;; Direct JSON API regression: positional fixtures retain the existing
+;; assertions, but all requests and results cross the production JSON seam.
+(define specs (hasheq
+  'annotation-recovery-pending '(Bool ((pdfPath String) (sidecar Bool)))
+  'chat '(StreamStart ((contextText String) (contextLabel String) (history (List (List String))) (userMessage String)))
+  'check-updates '(Bytes ((force Bool)))
+  'edit-append-doc '(Bytes ((path String) (otherPath String)))
+  'edit-bake-text '(Bytes ((path String) (watermarkText String) (watermarkSize Int64) (watermarkOpacityMilli Int64) (boxes (List EditTextBox))))
+  'edit-delete-pages '(Bytes ((path String) (pages (List Int64))))
+  'edit-extract-pages '(Bytes ((path String) (pages (List Int64))))
+  'edit-insert-blank-after '(Bytes ((path String) (page Int64)))
+  'edit-rotate-pages '(Bytes ((path String) (pages (List Int64)) (delta Int64)))
+  'epub-chapter-html '(Bytes ((path String) (index Int64)))
+  'epub-chapter-text '(String ((path String) (index Int64)))
+  'epub-doc-text '(String ((path String) (maxChapters Int64) (capChars Int64)))
+  'epub-open '(EpubView ((path String)))
+  'export-annotations '(String ((data Bytes) (title String)))
+  'get-annotations '(Bytes ((pdfPath String) (sidecar Bool)))
+  'get-recents '((List RecentEntry) ())
+  'get-settings '(SettingsView ())
+  'initialize '(Void ())
+  'list-presets '((List ProviderPreset) ())
+  'load-annotations '(AnnotationDocument ((pdfPath String) (sidecar Bool)))
+  'preview-ai-send '(AISendPreview ((action AISendAction) (scope AISendScope) (contentText String) (history (List (List String))) (userMessage String)))
+  'save-api-key '(Void ((key String)))
+  'save-reading-prefs '(SettingsView ((theme ReadingTheme) (fontScalePermille Int64)))
+  'save-settings '(SettingsView ((update SettingsUpdate)))
+  'set-annotations '(Void ((pdfPath String) (sidecar Bool) (data Bytes)))
+  'set-locale '(Void ((code String)))
+  'split-paragraphs '((List String) ((text String)))
+  'start-download '(Void ())
+  'stop-stream '(Void ((requestId Int64)))
+  'summarize-text '(StreamStart ((text String) (mode SummarizeMode)))
+  'test-connection '(TestResult ((baseUrl String) (apiKey String) (model String)))
+  'translate-text '(StreamStart ((text String) (target TargetLanguage)))
+  'update-recents '(Void ((path String) (page Int64) (scrollRatioScaled Int64)))
+  'update-state '(Bytes ())
+  'agent-state '(AgentSnapshot ())
+  'agent-connect '(AgentSnapshot ((grant AgentGrant)))
+  'agent-revoke '(AgentSnapshot ())
+  'agent-start '(AgentSnapshot ((objective String) (keywords String) (docs (List String))))
+  'agent-stop '(AgentSnapshot ())
+  'agent-takeover '(AgentSnapshot ())
+  'agent-resume '(AgentSnapshot ())
+  'agent-new-task '(AgentSnapshot ())
+  'agent-update-proposal '(AgentSnapshot ((id String) (note String) (selected Bool)))
+  'agent-propose-layout '(AgentSnapshot ((evidenceId String)))
+  'agent-reject-proposal '(AgentSnapshot ((id String)))
+  'agent-reject-selected '(AgentSnapshot ())
+  'agent-apply-preview '(AgentApplyPlan ((ids (List String))))
+  'agent-apply '(AgentSnapshot ((ids (List String)) (oneTime Bool) (grantVersion Int64)))
+  'agent-undo '(AgentSnapshot ())
+  'agent-refresh-proposals '(AgentSnapshot ())
+  'agent-export-record '(Bytes ())))
+(define (fixture->json t v)
+  (match t
+    ['Bytes (bytes->string/utf-8 (base64-encode v #""))]
+    [(list 'Optional inner) (if (void? v) (json-null) (fixture->json inner v))]
+    [(list 'List inner) (map (lambda (x) (fixture->json inner x)) v)]
+    [(? symbol? name)
+     (cond [(hash-ref record-fields name #f)
+            => (lambda (fields)
+                 (for/hasheq ([f (in-list fields)] [x (in-list v)])
+                   (values (cadr f) (fixture->json (caddr f) x))))]
+           [else v])]))
+(define (json->fixture t v)
+  (match t
+    ['Void (check-equal? v (json-null)) (void)]
+    ['Bytes (base64-decode (string->bytes/utf-8 v))]
+    [(list 'Optional inner) (if (eq? v (json-null)) (void) (json->fixture inner v))]
+    [(list 'List inner) (map (lambda (x) (json->fixture inner x)) v)]
+    [(? symbol? name)
+     (cond [(hash-ref record-fields name #f)
+            => (lambda (fields)
+                 (for/list ([f (in-list fields)])
+                   (json->fixture (caddr f) (hash-ref v (cadr f)))))]
+           [else v])]))
+(define events (make-async-channel))
+(define event-types (hasheq 'stream-chunk 'StreamChunk 'stream-done 'StreamDone 'stream-error 'StreamError))
+(start-services!)
+(set-service-event-sink!
+ (lambda (name payload)
+   (async-channel-put events
+     (list name (json->fixture (hash-ref event-types (string->symbol name)) payload)))))
+(define (drain-events)
+  (let loop ([acc '()])
+    (define item (async-channel-try-get events))
+    (if item (loop (cons item acc)) (reverse acc))))
+(struct reply (kind value) #:transparent)
 (define (send-request name . arguments)
-  (define id (add1 (unbox next-id)))
-  (set-box! next-id id)
-  (write-frame
-   (frame message:request id (encode-value (cons name arguments)))
-   client-out)
-  id)
-
-;; Reads frames until the terminal frame for `id`, returning it and every
-;; Event payload observed on the way (events and responses interleave).
-(define (read-terminal id)
-  (let loop ([events '()])
-    (define f (read-frame client-in))
-    (cond
-      [(= (frame-type f) message:event)
-       (loop (cons (decode-value (frame-payload f)) events))]
-      [(= (frame-id f) id)
-       (values f (reverse events))]
-      [else (loop events)])))
-
+  (with-handlers ([exn:fail? (lambda (e) (reply 'error (exn-message e)))])
+    (define spec (hash-ref specs (string->symbol name)
+                           (lambda () (error 'api "unknown RPC: ~a" name))))
+    (check-equal? (length arguments) (length (cadr spec)))
+    (define args
+      (for/hasheq ([a (in-list (cadr spec))] [v (in-list arguments)])
+        (values (car a) (fixture->json (cadr a) v))))
+    (define result
+      (parameterize ([current-config-dir temp-config])
+        (call-service/json name args)))
+    (reply 'response (json->fixture (car spec) result))))
+(define (read-terminal response) (values response (drain-events)))
 (define (call name . arguments)
-  (define id (apply send-request name arguments))
-  (define-values (response events) (read-terminal id))
-  (when (= (frame-type response) message:error)
-    (error 'call "~a" (decode-value (frame-payload response))))
-  (values (decode-value (frame-payload response)) events))
+  (define-values (response observed) (read-terminal (apply send-request name arguments)))
+  (when (eq? (reply-kind response) 'error) (error 'call "~a" (reply-value response)))
+  (values (reply-value response) observed))
 
 (define (all-equal? xs v) (and (andmap (lambda (x) (string=? x v)) xs) #t))
 
@@ -189,7 +255,7 @@
 (define (event-value payload) (cadr payload))
 
 ;; Collects stream terminal info for `stream-id` from a mixed event list,
-;; reading more frames until the terminal event arrives.
+;; reading the event channel until the terminal event arrives.
 (define (await-stream-done stream-id [seen '()])
   (define arrived (reverse seen))
   (define relevant
@@ -207,13 +273,7 @@
   (cond
     [(or done? failed?) relevant]
     [else
-     (define f (read-frame client-in))
-     (define payload (decode-value (frame-payload f)))
-     (await-stream-done
-      stream-id
-      (if (= (frame-type f) message:event)
-          (cons payload seen)
-          seen))]))
+     (await-stream-done stream-id (cons (async-channel-get events) seen))]))
 
 ;; ---- RPC surface ----
 
@@ -318,8 +378,8 @@
 (set-box! server-mode 'echo-auth)
 (define echo-id (send-request "translate-text" "redaction probe" "zh"))
 (define-values (echo-response echo-events) (read-terminal echo-id))
-(check-equal? (frame-type echo-response) message:response)
-(define echo-stream-id (list-ref (decode-value (frame-payload echo-response)) 0))
+(check-equal? (reply-kind echo-response) 'response)
+(define echo-stream-id (list-ref (reply-value echo-response) 0))
 (define echo-stream (await-stream-done echo-stream-id echo-events))
 (define echo-error
   (for/first ([payload (in-list echo-stream)]
@@ -401,25 +461,14 @@
 (define-values (epub-text _e18) (call "epub-chapter-text" epub-path 2))
 (check-true (string-contains? epub-text "The quick brown fox"))
 
-;; Retired collection commands stay retired after an upgrade: the unknown-RPC
-;; error above is the whole contract, and the epub flows below never recreate
-;; a catalog even when an old native client invoked one before this check.
+;; Retired commands must never recreate a catalog.
 (check-false (file-exists? (build-path temp-config "library.json")))
 
 (define-values (epub-doc _e19) (call "epub-doc-text" epub-path 12 24000))
 (check-true (string-contains? epub-doc "--- 第 1 章 ---"))
 
-;; the guide.epub the live host was opening when requests stalled
-(define guide-src "/var/folders/y5/qjmwcjr92fb3_6wzf7vwwrhr0000gn/T/guide.epub")
-(when (file-exists? guide-src)
-  (define guide-path (path->string (build-path temp-config "guide.epub")))
-  (copy-file guide-src guide-path #t)
-  (define-values (guide-view _e20) (call "epub-open" guide-path))
-  (check-equal? (list-ref guide-view 0) "Rivet Field Guide")
-  (define-values (guide-html _e21) (call "epub-chapter-html" guide-path 2))
-  (check-true (and (regexp-match? #"RVT1" guide-html) #t))
-  (define-values (guide-text _e22) (call "epub-chapter-text" guide-path 2))
-  (check-true (string-contains? guide-text "milli-units")))
+;; The committed sample EPUB above is the portable regression fixture.
+;; Do not depend on a developer's private temporary file.
 
 ;; ---- split-paragraphs ----
 
@@ -445,9 +494,9 @@
 ;; Legacy bare arrays are load-compatible but rejected on save.
 (define legacy-id (send-request "set-annotations" pdf-path #f #"[]"))
 (define-values (legacy-response _e14) (read-terminal legacy-id))
-(check-equal? (frame-type legacy-response) message:error)
+(check-equal? (reply-kind legacy-response) 'error)
 (check-true
- (string-contains? (decode-value (frame-payload legacy-response)) "批注数据格式不正确"))
+ (string-contains? (reply-value legacy-response) "批注数据格式不正确"))
 
 (call "set-annotations"
       pdf-path
@@ -475,16 +524,16 @@
  (length (hash-ref (read-json (open-input-bytes sidecar-annotations)) 'bookmarks))
  1)
 
-;; Invalid shape -> error frame.
+;; Invalid shape -> API error.
 (define bad-id (send-request "set-annotations" pdf-path #f (string->bytes/utf-8 "{\"annotations\":\"x\"}")))
 (define-values (bad-response _e15) (read-terminal bad-id))
-(check-equal? (frame-type bad-response) message:error)
+(check-equal? (reply-kind bad-response) 'error)
 
 ;; ---- AI send preview: shared scope + Unicode character accounting ----
 
 ;; This call is deliberately before every streaming test: preview-ai-send is
 ;; a pure description RPC and must not contact the fake provider.  The record
-;; order follows AISendPreview in app/backend.rkt.
+;; order follows AISendPreview in app/api-values.rkt.
 (define requests-before-preview (length (unbox requests-log)))
 (define-values (preview _preview-events)
   (call "preview-ai-send" "chat" "page" "第1页🙂"
@@ -500,8 +549,8 @@
 (check-equal? (unbox server-mode) 'fast)
 (define translate-id (send-request "translate-text" "你好世界" "zh"))
 (define-values (translate-response translate-events) (read-terminal translate-id))
-(check-equal? (frame-type translate-response) message:response)
-(define stream-id (list-ref (decode-value (frame-payload translate-response)) 0))
+(check-equal? (reply-kind translate-response) 'response)
+(define stream-id (list-ref (reply-value translate-response) 0))
 (check-true (and (exact-integer? stream-id) (> stream-id 0)))
 (define translate-stream (await-stream-done stream-id translate-events))
 (define translate-chunks
@@ -535,7 +584,7 @@
 (define summarize-id (send-request "summarize-text" "页面内容" "page"))
 (define-values (summarize-response summarize-events) (read-terminal summarize-id))
 (define summarize-stream-id
-  (list-ref (decode-value (frame-payload summarize-response)) 0))
+  (list-ref (reply-value summarize-response) 0))
 (define summarize-stream
   (await-stream-done summarize-stream-id summarize-events))
 (check-true
@@ -557,7 +606,7 @@
                 (list (list "user" "之前的问题") (list "assistant" "之前的回答"))
                 "新问题"))
 (define-values (chat-response chat-events) (read-terminal chat-rpc-id))
-(define chat-stream-id (list-ref (decode-value (frame-payload chat-response)) 0))
+(define chat-stream-id (list-ref (reply-value chat-response) 0))
 (define chat-stream (await-stream-done chat-stream-id chat-events))
 (check-true
  (for/or ([payload (in-list chat-stream)])
@@ -579,7 +628,7 @@
 (set-box! server-mode 'slow)
 (define slow-id (send-request "translate-text" "长文档" "zh"))
 (define-values (slow-response slow-events) (read-terminal slow-id))
-(define slow-stream-id (list-ref (decode-value (frame-payload slow-response)) 0))
+(define slow-stream-id (list-ref (reply-value slow-response) 0))
 ;; Wait for the first chunk so the HTTP stream is definitely in flight.
 (define saw-first-chunk?
   (let scan ([seen slow-events] [frames 0])
@@ -590,16 +639,12 @@
        #t]
       [(> frames 50) #f]
       [else
-       (define f (read-frame client-in))
-       (scan (if (= (frame-type f) message:event)
-                 (cons (decode-value (frame-payload f)) seen)
-                 seen)
-             (add1 frames))])))
+       (scan (cons (async-channel-get events) seen) (add1 frames))])))
 (check-true saw-first-chunk?)
 (define stop-id (send-request "stop-stream" slow-stream-id))
 (define-values (stop-response stop-events) (read-terminal stop-id))
-(check-equal? (frame-type stop-response) message:response)
-(check-true (void? (decode-value (frame-payload stop-response))))
+(check-equal? (reply-kind stop-response) 'response)
+(check-true (void? (reply-value stop-response)))
 (define slow-final (await-stream-done slow-stream-id stop-events))
 ;; stop-stream owns the terminal: stream-done, never stream-error.
 (check-false
@@ -635,8 +680,13 @@
 (check-exn exn:fail?
            (lambda () (call "agent-start" "" "测量" grant)))
 
+;; Simulate the HTTP request custodian being torn down immediately after
+;; the response. The task must continue under the application owner.
+(define request-owner (make-custodian))
 (define-values (agent-running _ea3)
-  (call "agent-start" "找出影响测量可比性的条件" "测量 条件" grant))
+  (parameterize ([current-custodian request-owner])
+    (call "agent-start" "找出影响测量可比性的条件" "测量 条件" grant)))
+(custodian-shutdown-all request-owner)
 (check-equal? (list-ref (list-ref agent-running 4) 4) "running")
 
 ;; staged phases run on the backend thread: poll to review
@@ -690,8 +740,8 @@
 ;; ---- teardown ----
 
 (semaphore-post test-done)
-(write-frame (frame message:shutdown 0 #"") client-out)
-(thread-wait server-thread)
+(stop-services!)
+(set-service-event-sink! void)
 (kill-thread acceptor)
 (sleep 0.3)
 (tcp-close listener)

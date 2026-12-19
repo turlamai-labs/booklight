@@ -1,29 +1,18 @@
 # Glaze carrier + product web UI (#75 S1–S5)
 
-The rivet → glaze re-line keeps the Racket domain core (`racket/`) and the
-rivet backend (`app/backend.rkt`) untouched. This directory is the single
-web UI's backend adapter: it drives the production backend over real
-in-process RVT1 frames through `rivet/bridge` (extracted upstream from
-Podlens: turlamai/glaze#159 → turlamai/rivet#493) and exposes every
-registered RPC 1:1 as a typed glaze route.
+The single Glaze web UI calls `app/direct-api.rkt` directly, with JSON DTO conversion in `app/api-values.rkt` and business services in `app/services.rkt`. The Racket domain core (`racket/`) remains shared.
 
 ## Decisions
 
 - **Carrier**: production runs glaze's first-class HTTP adapter on
   127.0.0.1 with a per-launch token; `BOOKLIGHT_TRANSPORT=native` switches
   to the GLZ1 carrier for development. Same decision shape as podlens#63.
-- **Single source**: `rivet-schema.json` stays the RPC contract.
-  `rivet/bridge`'s schema codec converts camelCase JSON DTOs to
-  field-ordered wire values and back; `scripts/check-rpc-surface.py` gates
-  the route surface (names, arity, camelCase keys, scalar types) against
-  the schema, and `glaze-schema.json` is the committed glaze baseline.
+- **Contract**: `glaze-schema.json` is the committed typed route baseline. `api-contract.json` records application DTOs and public API signatures independently of the transport.
 - **Boundary conventions**: Bytes arguments/results ride base64 strings
   (no line separators); enums (projected as record kinds in the schema)
   ride strings validated against their case list; Void/record/list ride
   the Value boundary.
-- **In-process transport**: the backend serves RVT1 over a pipe pair
-  inside the host process; the static require of `app/backend.rkt` keeps
-  `raco exe` embedding working for packaged builds (S6).
+- **Direct calls**: the host invokes application services without an intermediate protocol. Streaming events go directly to the Glaze event bus.
 - **0.2.0 scope**: carrier + 51-RPC surface (17 new `agent-*` RPCs over the
   session-scoped agent engine, `racket/booklight/agent.rkt`) + agent journey
   with pixel evidence in `host/verify.rkt`.
@@ -81,7 +70,7 @@ registered RPC 1:1 as a typed glaze route.
 racket host/main.rkt        # manual dev window (token-gated)
 racket host/verify.rkt      # real-window evidence, exit 1 on fail
 bash host/linux-verify.sh   # headless Linux (Xvfb + /run/user bus)
-python scripts/check-rpc-surface.py   # route surface vs rivet-schema.json
+python scripts/check-rpc-surface.py   # route surface vs api-contract.json
 ```
 
 Evidence lands in `.glaze/verify/` (boot + S1 + S2 post-journey PNGs and

@@ -386,7 +386,7 @@ jobs:
               formatVersion: 2,
               arch: $arch,
               installShape: "tar.gz extracted over the app directory (feed entry linux/tar.gz; the glaze portable tree bin/ + lib/, launcher bin/booklight, public/ assembled at runtime; upgrades overlay the newer tarball)",
-              throttleBypass: "direct updater entry points; the 24h silent-check throttle lives in app/backend.rkt (check-updates RPC) and is never consulted",
+              throttleBypass: "direct updater entry points; the 24h silent-check throttle lives in app/services.rkt (check-updates RPC) and is never consulted",
               updaterSource: $updaterSource,
               feedUrl: $feedUrl,
               manifestKeyId: $manifestKeyId,

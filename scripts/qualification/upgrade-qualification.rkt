@@ -9,7 +9,7 @@
 ;;   (releases/latest/download/update-manifest.json), then start-download!
 ;;   and wait for the terminal phase. Emits one JSON object with the
 ;;   offered version, the downloaded path and its SHA-256. Booklight's
-;;   24-hour silent-check throttle lives in app/backend.rkt (check-updates
+;;   24-hour silent-check throttle lives in app/services.rkt (check-updates
 ;;   RPC), never in app/updater.rkt — driving the entry points directly
 ;;   bypasses it without touching the shipped code.
 ;;
