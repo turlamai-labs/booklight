@@ -7,7 +7,7 @@ on:
 # Single source of truth for the rivet pin the Racket engine tests against;
 # the glaze carrier pins live in host-ci.yml (single source there).
 env:
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
 concurrency:
   # GitHub retains at most one pending job per concurrency group.
   # Every main push needs its own evidence; only newer revisions of the
@@ -52,3 +52,66 @@ jobs:
           raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
       - name: Domain core tests
         run: raco test racket/
+      - name: Update producer + release-gate dry run (throwaway key, no secrets)
+        # End-to-end coverage for scripts/make-update-manifest.sh and
+        # scripts/verify-release-assets.rkt, which otherwise only run on
+        # tag pushes. A scratch root carries a throwaway SPKI so the
+        # release guard passes without any production secret. Ubuntu only:
+        # the keygen and Racket's libcrypto both need OpenSSL 3 Ed25519.
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          set -euo pipefail
+          SCRATCH="$(mktemp -d)"
+          mkdir -p "$SCRATCH/scripts" "$SCRATCH/app" "$SCRATCH/dist"
+          cp scripts/make-update-manifest.sh scripts/check-release-version.sh \
+             scripts/verify-release-assets.rkt "$SCRATCH/scripts/"
+          cp VERSION CHANGELOG.md "$SCRATCH/"
+          openssl genpkey -algorithm ed25519 -outform DER -out "$SCRATCH/private.der"
+          PUB_B64="$(openssl pkey -in "$SCRATCH/private.der" -inform DER -pubout -outform DER | base64 -w0)"
+          replaced=""
+          while IFS= read -r line; do
+            if [[ -z "$replaced" && "$line" =~ ^\ \ \"[A-Za-z0-9+/=]+\"\)$ ]]; then
+              printf '  "%s")\n' "$PUB_B64"; replaced=1
+            else
+              printf '%s\n' "$line"
+            fi
+          done < app/version.rkt > "$SCRATCH/app/version.rkt"
+          grep -q "$PUB_B64" "$SCRATCH/app/version.rkt" || {
+            echo "::error::scratch app/version.rkt did not take the throwaway key"; exit 1; }
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          for suffix in macos-arm64.zip macos-x64.zip windows-x64.zip linux-x64.tar.gz linux-arm64.tar.gz; do
+            head -c 4096 /dev/urandom > "$SCRATCH/dist/booklight-$VERSION-$suffix"
+          done
+          bash "$SCRATCH/scripts/make-update-manifest.sh" "v$VERSION" "$SCRATCH/dist" "$SCRATCH/private.der"
+          openssl pkey -in "$SCRATCH/private.der" -inform DER -pubout \
+            -out "$SCRATCH/public.pem"
+          BASE="https://github.com/turlamai/booklight/releases/download/v$VERSION"
+          racket "$SCRATCH/scripts/verify-release-assets.rkt" \
+            "$SCRATCH/dist/update-manifest.json" "$SCRATCH/public.pem" "$SCRATCH/dist" \
+            --base-url "$BASE" --key-id booklight-2026-11 --json > gate.json
+          python3 - "$VERSION" <<'PY'
+          import json, sys
+          version = sys.argv[1]
+          report = json.load(open("gate.json"))
+          assert report["ok"], report["problems"]
+          assert report["version"] == version
+          assets = report["assets"]
+          assert len(assets) == 10, f"expected 10 bridge entries, got {len(assets)}"
+          targets = {}
+          for asset in assets:
+              key = (asset["platform"], asset["architecture"], asset["installer"])
+              targets.setdefault(key, set()).add(asset["component"])
+          for key, components in targets.items():
+              assert components == {"app", "legacy"}, (key, components)
+          print(f"bridge gate dry run ok: {len(targets)} targets x (app + legacy twin)")
+          PY
+          # One negative: a corrupted staged asset must fail the gate.
+          CORRUPT="$SCRATCH/dist/booklight-$VERSION-linux-x64.tar.gz"
+          printf 'X' | dd of="$CORRUPT" bs=1 seek=64 conv=notrunc status=none
+          if racket "$SCRATCH/scripts/verify-release-assets.rkt" \
+              "$SCRATCH/dist/update-manifest.json" "$SCRATCH/public.pem" "$SCRATCH/dist" \
+              --base-url "$BASE" --json > gate-corrupt.json; then
+            echo "::error::gate accepted a corrupted asset"; exit 1
+          fi
+          python3 -c "import json; assert not json.load(open('gate-corrupt.json'))['ok']"
+          echo "negative gate dry run ok: corrupted asset rejected"

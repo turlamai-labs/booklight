@@ -9,12 +9,12 @@ on:
     branches: [main]
 
 env:
-  GLAZE_PIN: f23a4049621565b838e6183e83da9f7c526d1aba
+  GLAZE_PIN: 3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
   # rivet/bridge landed in turlamai/rivet#493 (glaze#159 extraction).
-  GLAZE_RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  GLAZE_RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # The Windows verified-TLS installer reads RIVET_PIN; the carrier pins the
   # rivet revision glaze itself is built against (same pairing as podlens).
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # GPU-less hosted runners have no DRI3 device; WebKitGTK must fall back
   # to the software path or webview startup crashes (glaze docs/ci.md).
   WEBKIT_DISABLE_DMABUF_RENDERER: '1'

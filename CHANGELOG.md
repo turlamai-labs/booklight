@@ -5,6 +5,30 @@ All notable changes to Booklight are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **在线更新链路修复并迁移到组件化契约**（rivet #271、glaze #259）：已发布的
+  v0.1.0/v0.2.0 客户端实际上无法解析线上 feed —— 生产脚本手工拼装的 payload
+  在每条 artifact 里泄漏了 `"signature": null`，而客户端 rivet 将其拒绝为未知
+  字段，导致每次检查更新都以解析错误告终。发布流水线现在直接经
+  `rivet/distribution` 组装并签名（`update-manifest` → `manifest->payload-bytes`
+  → `write-signed-manifest`），与客户端运行同一套线格式校验与 Ed25519 代码，
+  写盘后按客户端路径回读自检后才允许发布。feed 每个目标平台同时发布
+  `"component": "app"` 条目（本版起客户端按 `#:component 'app` 选择）与省略
+  component 键的遗留孪生条目，已在装场的 0.1.0/0.2.0（`#:component #f`）
+  客户端仍能选中更新；rivet 的条目身份含 component，双条目合法。发布门禁
+  `raco glaze verify-release-assets` 无法表达桥接 feed（组件-less 条目上
+  `symbol->string` 直接崩溃、且把 app+孪生对同一物理文件的引用判为重复），
+  换成 rivet 原生 `scripts/verify-release-assets.rkt`：保留签名/尺寸/
+  摘要/单段文件名/固定 tag 等原有不变量，并新增桥接不变量（每目标恰一条
+  `app`、至多一条孪生、孪生必须与 `app` 条目同文件同摘要）。CI 新增无密钥
+  冒烟：用一次性密钥在临时根里完整跑通生产脚本与门禁（含损坏资产负例）。
+  CI 与发布钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`（组件化契约 +
+  Waybill 0.4.4 传输委托主线，#544–#548），glaze `f23a404…` →
+  `3d350ca…`。随之把更新测试的下载件服务从明文 HTTP 回环改为真实
+  回环 TLS（自签 localhost 证书经 `#:trusted-ca-file` 注入传输层，与
+  rivet 自家传输测试同构）——Waybill 对每一跳强制 HTTPS 与证书校验。
+
 ## [0.2.0] - 2026-11-30
 
 The prototype's Agent task feature ships (#101, #92): human and agent share

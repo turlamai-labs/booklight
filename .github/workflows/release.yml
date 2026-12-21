@@ -442,9 +442,9 @@ jobs:
         with:
           version: stable
           distribution: full
-      - name: Install Glaze (catalog; glaze/update signs and gates the feed)
+      - name: Install pinned Rivet (catalog; rivet/distribution signs and gates the feed)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
           raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
       - name: Install OpenSSL 3
         run: brew install openssl@3
@@ -463,9 +463,10 @@ jobs:
           set -euo pipefail
           umask 077
           # The repo secret holds the private OneAsymmetricKey DER, base64
-          # (scripts/update-keys.sh). Materialize it as a PEM file for the
-          # glaze signer; OpenSSL 3 reads the Ed25519 PKCS8 DER (macOS's
-          # LibreSSL cannot do Ed25519).
+          # (scripts/update-keys.sh). Materialize it as a PEM file for
+          # make-update-manifest.sh (which also accepts the DER directly);
+          # OpenSSL 3 reads the Ed25519 PKCS8 DER (macOS's LibreSSL cannot
+          # do Ed25519).
           OPENSSL3="$(brew --prefix openssl@3)/bin/openssl"
           KEY_FILE=$(mktemp)
           DER_FILE=$(mktemp)
@@ -525,9 +526,11 @@ jobs:
           printf '%s' "$UPDATE_ED25519_PRIVATE_KEY_B64" | base64 --decode > "$DER_FILE"
           "$OPENSSL3" pkey -inform DER -in "$DER_FILE" -out "$KEY_FILE"
           "$OPENSSL3" pkey -in "$KEY_FILE" -pubout -out "$RUNNER_TEMP/update-public.pem"
-          raco glaze verify-release-assets public/update-manifest.json public \
-            "$RUNNER_TEMP/update-public.pem" \
+          KEY_ID="$(sed -nE 's/^\(define update-key-id "([^"]+)"\).*/\1/p' app/version.rkt | head -n1)"
+          racket scripts/verify-release-assets.rkt public/update-manifest.json \
+            "$RUNNER_TEMP/update-public.pem" public \
             --base-url "https://github.com/turlamai/booklight/releases/download/${{ github.ref_name }}" \
+            --key-id "$KEY_ID" \
             --json
         env:
           UPDATE_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_ED25519_PRIVATE_KEY_B64 }}
