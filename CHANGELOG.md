@@ -5,6 +5,21 @@ All notable changes to Booklight are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **在线更新链路修复并迁移到组件化契约**（rivet #271、glaze #259）：已发布的
+  v0.1.0/v0.2.0 客户端实际上无法解析线上 feed —— 生产脚本手工拼装的 payload
+  在每条 artifact 里泄漏了 `"signature": null`，而客户端 rivet 将其拒绝为未知
+  字段，导致每次检查更新都以解析错误告终。发布流水线现在直接经
+  `rivet/distribution` 组装并签名（`update-manifest` → `manifest->payload-bytes`
+  → `write-signed-manifest`），与客户端运行同一套线格式校验与 Ed25519 代码，
+  写盘后按客户端路径回读自检后才允许发布。feed 每个目标平台同时发布
+  `"component": "app"` 条目（本版起客户端按 `#:component 'app` 选择）与省略
+  component 键的遗留孪生条目，已在装场的 0.1.0/0.2.0（`#:component #f`）
+  客户端仍能选中更新；rivet 的条目身份含 component，双条目合法。CI 与发布
+  钉版同步升级：rivet `0db8b76…` → `75faff5…`，glaze `f23a404…` →
+  `3d350ca…`（组件化契约主线）。
+
 ## [0.2.0] - 2026-11-30
 
 The prototype's Agent task feature ships (#101, #92): human and agent share

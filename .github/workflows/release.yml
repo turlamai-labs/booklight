@@ -463,9 +463,10 @@ jobs:
           set -euo pipefail
           umask 077
           # The repo secret holds the private OneAsymmetricKey DER, base64
-          # (scripts/update-keys.sh). Materialize it as a PEM file for the
-          # glaze signer; OpenSSL 3 reads the Ed25519 PKCS8 DER (macOS's
-          # LibreSSL cannot do Ed25519).
+          # (scripts/update-keys.sh). Materialize it as a PEM file for
+          # make-update-manifest.sh (which also accepts the DER directly);
+          # OpenSSL 3 reads the Ed25519 PKCS8 DER (macOS's LibreSSL cannot
+          # do Ed25519).
           OPENSSL3="$(brew --prefix openssl@3)/bin/openssl"
           KEY_FILE=$(mktemp)
           DER_FILE=$(mktemp)

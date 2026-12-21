@@ -260,9 +260,11 @@
    #:platform (platform-symbol)
    #:architecture (architecture-symbol)
    #:install-kind (update-install-kind)
-   ;; The published feed's artifacts carry no component discriminator
-   ;; (rivet #271); 'app would silently select nothing.
-   #:component #f
+   ;; Canonical component-bearing selection (rivet #271, glaze #259): the
+   ;; feed publishes an 'app entry per target plus a component-less legacy
+   ;; twin, so the #:component #f clients already in the field (0.1.0 and
+   ;; 0.2.0) keep receiving updates.
+   #:component 'app
    ;; DER bytes: the managed updater decodes them lazily during the check.
    #:public-key (base64-string->bytes update-public-key-b64)
    #:key-id update-key-id

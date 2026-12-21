@@ -78,12 +78,14 @@
                     manifest)])
     (perform-check!)))
 
-(define (platform-artifact url bytes installer)
+(define (platform-artifact url bytes installer [component 'app])
   (update-artifact (platform-symbol) (architecture-symbol)
                    url (sha256-bytes/hex bytes) (bytes-length bytes)
                    installer '()
-                   ;; rivet #271: component #f = the plain whole-app artifact.
-                   #f))
+                   ;; Canonical feed shape (rivet #271, glaze #259): 'app is
+                   ;; the entry the shipped updater selects; #f is the
+                   ;; component-less legacy twin kept for 0.1.0/0.2.0.
+                   component))
 
 ;; A minimal one-shot HTTP artifact server: get-pure-port insists on a
 ;; well-formed response head. The declared Content-Length and the bytes
@@ -276,7 +278,7 @@
                               "https://dl.example/pdfgist/pdfgist-9.9.9.zip"
                               (sha256-file/hex artifact-file)
                               (file-size artifact-file)
-                              'zip '() #f))))
+                              'zip '() 'app))))
     (define wrapped (open-output-bytes))
     (write-signed-manifest manifest priv update-key-id wrapped)
     (define verified
@@ -296,7 +298,7 @@
     (define config
       (updater-config app-identifier app-version app-channel
                       (platform-symbol) (architecture-symbol)
-                      test-pub update-key-id 42 download-limit #f))
+                      test-pub update-key-id 42 download-limit 'app))
     (define candidate (select-update config verified))
     (check-true (update-candidate? candidate))
     (check-equal? (update-artifact-size (update-candidate-artifact candidate))
@@ -316,11 +318,28 @@
     (check-true (string? app-version))
     (check-equal? app-build 1))
 
-  (test-case "the shipped updater selects the feed's component-less artifact"
-    ;; Regression from the pre-managed migration: the config shim appended
-    ;; 'app as its component fallback while the published feed's artifacts
-    ;; carry no component (#f), so every live check answered up-to-date.
-    ;; The shipped instance must select the feed-shaped artifact.
+  (test-case "the shipped updater selects the feed's component-app artifact"
+    ;; Canonical contract (rivet #271, glaze #259): the shipped instance
+    ;; selects by component and must pick the 'app entry the bridge feed
+    ;; publishes for this platform.
+    (define manifest
+      (update-manifest app-identifier "9.9.9" 99 'stable
+                       "2026-11-01T00:00:00Z" "0.0.0" #f #t 100
+                       (list (update-artifact (platform-symbol)
+                                              (architecture-symbol)
+                                              "https://downloads.example.com/booklight-9.9.9.tar.gz"
+                                              (make-string 64 #\a)
+                                              123456 'targz '() 'app))))
+    (reset-update-state!)
+    (check-equal? (hash-ref (check-with-manifest! manifest) 'status) "available"
+                  "the shipped updater must select the component-app artifact")
+    (reset-update-state!))
+
+  (test-case "a legacy component-less feed is not selected by the shipped updater"
+    ;; Why the bridge exists: a component-less feed answers up-to-date for
+    ;; the canonical client, so the 0.1.0/0.2.0 clients in the field
+    ;; (#:component #f) would strand on an app-only feed — the release
+    ;; pipeline keeps legacy twins until they age out of support.
     (define manifest
       (update-manifest app-identifier "9.9.9" 99 'stable
                        "2026-11-01T00:00:00Z" "0.0.0" #f #t 100
@@ -330,9 +349,54 @@
                                               (make-string 64 #\a)
                                               123456 'targz '() #f))))
     (reset-update-state!)
-    (check-equal? (hash-ref (check-with-manifest! manifest) 'status) "available"
-                  "the shipped updater must select the component-less artifact")
+    (check-equal? (hash-ref (check-with-manifest! manifest) 'status) "up-to-date"
+                  "the canonical client must not select a legacy twin")
     (reset-update-state!))
+
+  (test-case "the bridge feed serves the app entry and the legacy twin alike"
+    ;; Dual-entry bridge (scripts/make-update-manifest.sh): one 'app entry
+    ;; plus one component-less twin per target. The shipped updater picks
+    ;; the 'app entry, and a legacy #:component #f config picks the twin —
+    ;; the exact selection a fielded 0.1.0/0.2.0 client performs.
+    (define app-url "https://downloads.example.com/booklight-9.9.9-app.tar.gz")
+    (define twin-url "https://downloads.example.com/booklight-9.9.9.tar.gz")
+    (define manifest
+      (update-manifest app-identifier "9.9.9" 99 'stable
+                       "2026-11-01T00:00:00Z" "0.0.0" #f #t 100
+                       (list (update-artifact (platform-symbol)
+                                              (architecture-symbol)
+                                              app-url
+                                              (make-string 64 #\a)
+                                              123456 'targz '() 'app)
+                             (update-artifact (platform-symbol)
+                                              (architecture-symbol)
+                                              twin-url
+                                              (make-string 64 #\b)
+                                              123456 'targz '() #f))))
+    (reset-update-state!)
+    (define checked (check-with-manifest! manifest))
+    (check-equal? (hash-ref checked 'status) "available")
+    (reset-update-state!)
+    ;; Which entry each generation picks, through the same selection the
+    ;; managed instance runs (rivet's select-update over this manifest).
+    (define app-config
+      (updater-config app-identifier app-version app-channel
+                      (platform-symbol) (architecture-symbol)
+                      #f update-key-id 42 download-limit 'app))
+    (define app-pick (select-update app-config manifest))
+    (check-true (update-candidate? app-pick))
+    (check-equal? (update-artifact-url (update-candidate-artifact app-pick))
+                  app-url
+                  "the canonical client must pick the component-app entry")
+    (define legacy-config
+      (updater-config app-identifier app-version app-channel
+                      (platform-symbol) (architecture-symbol)
+                      #f update-key-id 42 download-limit #f))
+    (define legacy-pick (select-update legacy-config manifest))
+    (check-true (update-candidate? legacy-pick))
+    (check-equal? (update-artifact-url (update-candidate-artifact legacy-pick))
+                  twin-url
+                  "a #:component #f client must pick the legacy twin"))
 
   ;; The AppImage target is read from $APPIMAGE; the swap must keep paths
   ;; end to end (a string leaking into path->string crashed a successful
