@@ -17,7 +17,7 @@ All notable changes to Booklight are documented here. Format follows
   `"component": "app"` 条目（本版起客户端按 `#:component 'app` 选择）与省略
   component 键的遗留孪生条目，已在装场的 0.1.0/0.2.0（`#:component #f`）
   客户端仍能选中更新；rivet 的条目身份含 component，双条目合法。CI 与发布
-  钉版同步升级：rivet `0db8b76…` → `75faff5…`，glaze `f23a404…` →
+  钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`，glaze `f23a404…` →
   `3d350ca…`（组件化契约主线）。
 
 ## [0.2.0] - 2026-11-30

@@ -7,7 +7,7 @@ on:
 # Single source of truth for the rivet pin the Racket engine tests against;
 # the glaze carrier pins live in host-ci.yml (single source there).
 env:
-  RIVET_PIN: 75faff511acd87cc916abd7d663f6fc64b0b0055
+  RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
 concurrency:
   # GitHub retains at most one pending job per concurrency group.
   # Every main push needs its own evidence; only newer revisions of the
