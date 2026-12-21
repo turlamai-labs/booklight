@@ -16,9 +16,15 @@ All notable changes to Booklight are documented here. Format follows
   写盘后按客户端路径回读自检后才允许发布。feed 每个目标平台同时发布
   `"component": "app"` 条目（本版起客户端按 `#:component 'app` 选择）与省略
   component 键的遗留孪生条目，已在装场的 0.1.0/0.2.0（`#:component #f`）
-  客户端仍能选中更新；rivet 的条目身份含 component，双条目合法。CI 与发布
-  钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`，glaze `f23a404…` →
-  `3d350ca…`（组件化契约主线）。
+  客户端仍能选中更新；rivet 的条目身份含 component，双条目合法。发布门禁
+  `raco glaze verify-release-assets` 无法表达桥接 feed（组件-less 条目上
+  `symbol->string` 直接崩溃、且把 app+孪生对同一物理文件的引用判为重复），
+  换成 rivet 原生 `scripts/verify-release-assets.rkt`：保留签名/尺寸/
+  摘要/单段文件名/固定 tag 等原有不变量，并新增桥接不变量（每目标恰一条
+  `app`、至多一条孪生、孪生必须与 `app` 条目同文件同摘要）。CI 新增无密钥
+  冒烟：用一次性密钥在临时根里完整跑通生产脚本与门禁（含损坏资产负例）。
+  CI 与发布钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`，glaze
+  `f23a404…` → `3d350ca…`（组件化契约主线）。
 
 ## [0.2.0] - 2026-11-30
 
