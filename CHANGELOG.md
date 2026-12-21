@@ -23,8 +23,11 @@ All notable changes to Booklight are documented here. Format follows
   摘要/单段文件名/固定 tag 等原有不变量，并新增桥接不变量（每目标恰一条
   `app`、至多一条孪生、孪生必须与 `app` 条目同文件同摘要）。CI 新增无密钥
   冒烟：用一次性密钥在临时根里完整跑通生产脚本与门禁（含损坏资产负例）。
-  CI 与发布钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`，glaze
-  `f23a404…` → `3d350ca…`（组件化契约主线）。
+  CI 与发布钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`（组件化契约 +
+  Waybill 0.4.4 传输委托主线，#544–#548），glaze `f23a404…` →
+  `3d350ca…`。随之把更新测试的下载件服务从明文 HTTP 回环改为真实
+  回环 TLS（自签 localhost 证书经 `#:trusted-ca-file` 注入传输层，与
+  rivet 自家传输测试同构）——Waybill 对每一跳强制 HTTPS 与证书校验。
 
 ## [0.2.0] - 2026-11-30
 
