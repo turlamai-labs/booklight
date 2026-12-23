@@ -14,7 +14,8 @@
          app-display-name
          update-key-id
          update-public-key-b64
-         default-update-base-url)
+         default-update-base-url
+         github-update-base-url)
 
 (define app-version "0.2.0")
 (define app-build 1)
@@ -35,5 +36,13 @@
 (define update-public-key-b64
   "MCowBQYDK2VwAyEAep+GEgZ5U02onaKBT4kRdzDudOnTgeGkT5QRGmDZdjU=")
 
+;; dl.jrtx.site is a Cloudflare worker in front of the GitHub release: the
+;; same signed manifest, served from a node that is reachable from mainland
+;; China. The edge is tried first and GitHub remains the fallback; nothing
+;; about trust changes, because the manifest signature and the artifact
+;; SHA-256 are verified whichever host delivered the bytes.
 (define default-update-base-url
+  "https://dl.jrtx.site/turlamai/booklight/releases/latest/download")
+
+(define github-update-base-url
   "https://github.com/turlamai/booklight/releases/latest/download")
