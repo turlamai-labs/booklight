@@ -140,6 +140,7 @@ jobs:
         if: env.MACOS_SIGNING_CONFIGURED == 'true'
         run: |
           raco glaze build \
+          --cli cli/main.rkt \
             --name booklight \
             --version "${GITHUB_REF_NAME#v}" \
             --publisher "Turing Lambda" \
@@ -154,6 +155,7 @@ jobs:
         if: env.MACOS_SIGNING_CONFIGURED != 'true' && env.IS_TAG_RELEASE != 'true'
         run: |
           raco glaze build \
+          --cli cli/main.rkt \
             --name booklight \
             --version "${GITHUB_REF_NAME#v}" \
             --publisher "Turing Lambda" \
@@ -240,6 +242,7 @@ jobs:
         shell: bash
         run: |
           raco glaze build \
+          --cli cli/main.rkt \
             --name booklight \
             --version "${GITHUB_REF_NAME#v}" \
             --publisher "Turing Lambda" \
@@ -347,6 +350,7 @@ jobs:
         run: |
           set -euo pipefail
           raco glaze build \
+          --cli cli/main.rkt \
             --name booklight \
             --version "${GITHUB_REF_NAME#v}" \
             --publisher "Turing Lambda" \
