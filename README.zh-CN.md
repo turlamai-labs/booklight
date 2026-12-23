@@ -31,6 +31,19 @@ Booklight 是 macOS、Windows、Linux 上的 PDF / EPUB 阅读器与轻量 PDF �
 （系统 WebView + 内嵌 Racket CS runtime）上，macOS、Windows、Linux 共用同一界面。
 PDF 渲染用 pdf.js；页级手术留在自研 Racket 读写器（`racket/booklight/pdfdoc.rkt`）。
 
+## 命令行（不开窗口）
+
+同一套 Racket 核心也可以通过 `racket cli/main.rkt` 一次性调用，agent 或脚本不开 web UI 就能打开文档、列出批注、导出批注。每条命令输出一个按键排序的 JSON 对象，先看 `ok`。退出码：0 成功 · 1 失败 · 2 用法错误。
+
+```bash
+racket cli/main.rkt open book.epub                        # 标题、章节/页数、目录
+racket cli/main.rkt annotations book.pdf                  # 已保存的批注与书签
+racket cli/main.rkt export annotations book.pdf --output notes.md
+racket cli/main.rkt operations                            # agent 操作表
+```
+
+`--config-dir <dir>` 指定 Booklight 配置目录（默认桌面实例的那份）。CLI 不写批注库——批注库归桌面实例——因此两者可以同时运行；`export` 的目标落在批注库里会被拒绝。完整操作表见 [docs/AGENT-OPERATIONS.md](docs/AGENT-OPERATIONS.md)。
+
 一份 Racket 领域核心经类型化 RPC（RVT1）连接载体。RPC 契约只有一套
 （`glaze-schema.json`）：旧书库端点已移除，载体使用当前 schema。
 

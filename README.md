@@ -32,6 +32,19 @@ carrier (system WebView + embedded Racket CS runtime) serves macOS, Windows
 and Linux alike. PDF rendering uses pdf.js; page surgery stays in the
 self-contained Racket reader (`racket/booklight/pdfdoc.rkt`).
 
+## Command line (no window)
+
+The same Racket core answers one-shot commands through `racket cli/main.rkt`, so an agent or a script can open a document, list its annotations and export them without the web UI. Every command prints one JSON object with sorted keys; check `ok` first. Exit codes: 0 success · 1 failure · 2 usage error.
+
+```bash
+racket cli/main.rkt open book.epub                        # title, chapters/pages, table of contents
+racket cli/main.rkt annotations book.pdf                  # annotations and bookmarks as stored
+racket cli/main.rkt export annotations book.pdf --output notes.md
+racket cli/main.rkt operations                            # the agent operation table
+```
+
+`--config-dir <dir>` points at a Booklight profile (default: the desktop profile). The CLI never writes the annotation store — that stays owned by the desktop instance — so both can run at the same time; `export` refuses a target inside the store. The full table is in [docs/AGENT-OPERATIONS.md](docs/AGENT-OPERATIONS.md).
+
 One Racket core communicates through typed RPC (RVT1). The RPC surface is
 the single contract (`glaze-schema.json`): the legacy shelf endpoints are
 gone and the carrier speaks the current schema.

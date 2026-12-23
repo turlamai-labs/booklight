@@ -34,7 +34,13 @@ Booklight 的领域核心是 Racket，经类型化 RPC（RVT1）对外；UI 是�
 | 平台 | 技术栈 | 入口 | 状态 |
 |---|---|---|---|
 | macOS / Windows / Linux | glaze 载体（系统 WebView）+ 单一 web UI | `host/main.rkt` | 可跑（阅读/AI/批注/页编辑/研究工作台全量） |
-| agent CLI | — | — | 不适用 |
+| agent CLI | Racket 领域核心直接调用（不开窗口） | `cli/main.rkt`，操作表 `racket/booklight/operations.rkt`，文档 `docs/AGENT-OPERATIONS.md` | 可用（打开/解析 EPUB 与 PDF、列出批注、导出批注 Markdown；只读批注库，不写） |
+
+## Agent 入口（不开窗口）
+
+- 入口 `racket cli/main.rkt <command>`：`open <file>`、`annotations <file> [--mode auto|central|sidecar]`、`export annotations <file> --output <md>`、`operations`；`--config-dir <dir>` 指定 Booklight 配置目录（默认桌面实例的那份）。每条命令输出一个按键排序的 JSON 对象，先看 `ok`；退出码 0 成功 / 1 失败 / 2 用法错误。
+- CLI 不写批注库（中心文件、sidecar、恢复副本都归桌面实例），因此可与桌面实例同时运行；`export` 只写用户指定的文件，目标落在批注库里会拒绝（`store-write-refused`）。批注库按"传给桌面实例的原始路径字符串"取键，CLI 同样不做路径归一化。
+- 操作表真源 `racket/booklight/operations.rkt`，`docs/AGENT-OPERATIONS.md` 由它生成（`racket racket/booklight/operations.rkt > docs/AGENT-OPERATIONS.md`），CI 对漂移报错。改 CLI 先改操作表与 `racket/tests/cli-test.rkt`（golden 在 `racket/tests/golden/`，`BOOKLIGHT_UPDATE_GOLDEN=1` 重生成）。
 
 ## 快速命令
 
