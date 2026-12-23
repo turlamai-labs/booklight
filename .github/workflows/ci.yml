@@ -52,6 +52,9 @@ jobs:
           raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
       - name: Domain core tests
         run: raco test racket/
+      # docs/AGENT-OPERATIONS.md is generated from the operation table.
+      - name: Agent operation table has no documentation drift
+        run: racket racket/booklight/operations.rkt | diff -u docs/AGENT-OPERATIONS.md -
       - name: Update producer + release-gate dry run (throwaway key, no secrets)
         # End-to-end coverage for scripts/make-update-manifest.sh and
         # scripts/verify-release-assets.rkt, which otherwise only run on

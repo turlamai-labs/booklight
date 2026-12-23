@@ -5,6 +5,10 @@ All notable changes to Booklight are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **命令行入口（issue #117）**：`racket cli/main.rkt` 提供 `open`（解析 EPUB/PDF：标题、章节或页数、目录）、`annotations`（列出已保存的批注与书签，`--mode auto|central|sidecar`）、`export annotations --output <md>`（批注导出为 Markdown）、`operations`（agent 操作表）四个一次性命令，每条输出一个按键排序的 JSON 对象，退出码 0 成功 / 1 失败 / 2 用法错误；`--config-dir` 指定配置目录。CLI 不写批注库，与桌面实例可同时运行，`export` 目标落在批注库内会被拒绝。操作表真源 `racket/booklight/operations.rkt`，`docs/AGENT-OPERATIONS.md` 由它生成，CI 对漂移报错；契约测试 `racket/tests/cli-test.rkt`（固定夹具 `sample.epub`、新增 `sample.pdf`，golden 在 `racket/tests/golden/`）。AGENTS.md 交付表的 agent CLI 行由"不适用"改为实际入口。
+
 ### Fixed
 
 - **在线更新链路修复并迁移到组件化契约**（rivet #271、glaze #259）：已发布的
