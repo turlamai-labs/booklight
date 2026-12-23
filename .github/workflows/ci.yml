@@ -88,7 +88,7 @@ jobs:
           bash "$SCRATCH/scripts/make-update-manifest.sh" "v$VERSION" "$SCRATCH/dist" "$SCRATCH/private.der"
           openssl pkey -in "$SCRATCH/private.der" -inform DER -pubout \
             -out "$SCRATCH/public.pem"
-          BASE="https://github.com/turlamai/booklight/releases/download/v$VERSION"
+          BASE="https://dl.jrtx.site/turlamai/booklight/releases/download/v$VERSION"
           racket "$SCRATCH/scripts/verify-release-assets.rkt" \
             "$SCRATCH/dist/update-manifest.json" "$SCRATCH/public.pem" "$SCRATCH/dist" \
             --base-url "$BASE" --key-id booklight-2026-11 --json > gate.json

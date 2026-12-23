@@ -529,7 +529,7 @@ jobs:
           KEY_ID="$(sed -nE 's/^\(define update-key-id "([^"]+)"\).*/\1/p' app/version.rkt | head -n1)"
           racket scripts/verify-release-assets.rkt public/update-manifest.json \
             "$RUNNER_TEMP/update-public.pem" public \
-            --base-url "https://github.com/turlamai/booklight/releases/download/${{ github.ref_name }}" \
+            --base-url "https://dl.jrtx.site/turlamai/booklight/releases/download/${{ github.ref_name }}" \
             --key-id "$KEY_ID" \
             --json
         env:
