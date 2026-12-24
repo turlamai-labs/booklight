@@ -65,7 +65,7 @@ Assets follow `booklight-<version>-<os>-<arch>.<ext>`:
 
 | Platform | Installers | Portable zip (in-app updates) |
 |---|---|---|
-| macOS 14+ (Apple silicon / Intel) | `booklight-<version>-macos-arm64.dmg` · `-x64.dmg` | `booklight-<version>-macos-arm64.zip` · `-x64.zip` |
+| macOS 14+ (Apple silicon) | `booklight-<version>-macos-arm64.dmg` | `booklight-<version>-macos-arm64.zip` |
 | Windows 10+ x64 | `booklight-<version>-windows-x64.msi` | `booklight-<version>-windows-x64.zip` |
 | Linux x64 / arm64 | `booklight-<version>-linux-<arch>.deb` · `.rpm` · `.AppImage` · `.flatpak` (app id `site.jrtx.booklight`; install with `flatpak --user install ./booklight-<version>-linux-<arch>.flatpak`) | `booklight-<version>-linux-<arch>.tar.gz` |
 

@@ -7,7 +7,7 @@
 #   <tag>       release tag, e.g. v0.3.0 (must match the VERSION file)
 #   <dist-dir>  directory containing the release artifacts, i.e. the names
 #               the release pipeline produces:
-#                 booklight-<ver>-macos-arm64.zip   booklight-<ver>-macos-x64.zip
+#                 booklight-<ver>-macos-arm64.zip
 #                 booklight-<ver>-windows-x64.zip
 #                 booklight-<ver>-linux-x64.tar.gz
 #                 booklight-<ver>-linux-arm64.tar.gz
@@ -67,7 +67,6 @@ KEY_ID="$(sed -nE 's/^\(define update-key-id "([^"]+)"\).*/\1/p' "$ROOT/app/vers
 BASE_URL="${RELEASE_ASSET_BASE_URL:-https://dl.jrtx.site/turlamai/booklight/releases/download/$TAG}"
 
 for artifact in "booklight-$VERSION-macos-arm64.zip" \
-                "booklight-$VERSION-macos-x64.zip" \
                 "booklight-$VERSION-windows-x64.zip" \
                 "booklight-$VERSION-linux-x64.tar.gz" \
                 "booklight-$VERSION-linux-arm64.tar.gz"; do
@@ -145,7 +144,6 @@ cat > "$SCRIPT" <<'RKT'
 
 (define targets
   '((macos arm64 zip "macos-arm64.zip")
-    (macos x64 zip "macos-x64.zip")
     (windows x64 zip "windows-x64.zip")
     (linux x64 tar.gz "linux-x64.tar.gz")
     (linux arm64 tar.gz "linux-arm64.tar.gz")))

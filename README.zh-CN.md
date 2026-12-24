@@ -63,7 +63,7 @@ racket host/verify.rkt
 
 | 平台 | 安装器 | 便携 zip（应用内更新） |
 |---|---|---|
-| macOS 14+（Apple silicon / Intel） | `booklight-<version>-macos-arm64.dmg` · `-x64.dmg` | `booklight-<version>-macos-arm64.zip` · `-x64.zip` |
+| macOS 14+（Apple 芯片） | `booklight-<version>-macos-arm64.dmg` | `booklight-<version>-macos-arm64.zip` |
 | Windows 10+ x64 | `booklight-<version>-windows-x64.msi` | `booklight-<version>-windows-x64.zip` |
 | Linux x64 / arm64 | `booklight-<version>-linux-<arch>.deb` · `.rpm` · `.AppImage` · `.flatpak`（app id `site.jrtx.booklight`；`flatpak --user install ./booklight-<version>-linux-<arch>.flatpak` 安装） | `booklight-<version>-linux-<arch>.tar.gz` |
 
