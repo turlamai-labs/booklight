@@ -55,8 +55,8 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
-          raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}"
       - name: Linux webview runtime deps
         if: runner.os == 'Linux'
         run: |

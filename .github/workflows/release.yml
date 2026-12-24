@@ -95,9 +95,9 @@ jobs:
           architecture: ${{ matrix.racket-arch }}
       - name: Install Rivet + Glaze (catalog)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Provision Developer ID certificate
         if: env.MACOS_SIGNING_CONFIGURED == 'true'
         env:
@@ -300,9 +300,9 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Install Rivet + Glaze (catalog)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Install packaging tooling
         run: |
           sudo apt-get update
@@ -444,8 +444,8 @@ jobs:
           distribution: full
       - name: Install pinned Rivet (catalog; rivet/distribution signs and gates the feed)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Install OpenSSL 3
         run: brew install openssl@3
       - uses: actions/download-artifact@v4
@@ -529,7 +529,7 @@ jobs:
           KEY_ID="$(sed -nE 's/^\(define update-key-id "([^"]+)"\).*/\1/p' app/version.rkt | head -n1)"
           racket scripts/verify-release-assets.rkt public/update-manifest.json \
             "$RUNNER_TEMP/update-public.pem" public \
-            --base-url "https://dl.jrtx.site/turlamai/booklight/releases/download/${{ github.ref_name }}" \
+            --base-url "https://dl.jrtx.site/turlamai-labs/booklight/releases/download/${{ github.ref_name }}" \
             --key-id "$KEY_ID" \
             --json
         env:
@@ -539,18 +539,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" -R turlamai/booklight >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" public/* --clobber -R turlamai/booklight
+          if gh release view "$GITHUB_REF_NAME" -R turlamai-labs/booklight >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" public/* --clobber -R turlamai-labs/booklight
           else
             gh release create "$GITHUB_REF_NAME" public/* \
-              -R turlamai/booklight \
+              -R turlamai-labs/booklight \
               --title "Booklight $GITHUB_REF_NAME" \
               --generate-notes
           fi
-          gh release view "$GITHUB_REF_NAME" -R turlamai/booklight --json assets --jq '.assets[].name' |
+          gh release view "$GITHUB_REF_NAME" -R turlamai-labs/booklight --json assets --jq '.assets[].name' |
             while IFS= read -r name; do
               if [ ! -f "public/$name" ]; then
-                gh release delete-asset "$GITHUB_REF_NAME" "$name" --yes -R turlamai/booklight
+                gh release delete-asset "$GITHUB_REF_NAME" "$name" --yes -R turlamai-labs/booklight
               fi
             done
       - name: Attest public build provenance

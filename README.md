@@ -4,7 +4,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[Releases](https://github.com/turlamai/booklight/releases) · [CI](https://github.com/turlamai/booklight/actions/workflows/ci.yml) · [License](LICENSE)
+[Releases](https://github.com/turlamai-labs/booklight/releases) · [CI](https://github.com/turlamai-labs/booklight/actions/workflows/ci.yml) · [License](LICENSE)
 
 Booklight is a PDF / EPUB reader and light PDF editor for macOS, Windows and Linux. It is **not** an iBooks-style library manager. Your files stay in their original folders: there is no managed book catalog, cover library, reading-time tracking, goal, streak or database.
 
@@ -27,7 +27,7 @@ There is no book import step. New profiles prefer annotation sidecars next to th
 
 ## Architecture
 
-One web UI (`host/web/`) on the [glaze](https://github.com/turlamai/glaze)
+One web UI (`host/web/`) on the [glaze](https://github.com/turlamai-labs/glaze)
 carrier (system WebView + embedded Racket CS runtime) serves macOS, Windows
 and Linux alike. PDF rendering uses pdf.js; page surgery stays in the
 self-contained Racket reader (`racket/booklight/pdfdoc.rkt`).
@@ -60,7 +60,7 @@ racket host/verify.rkt
 
 ## Install
 
-Download from [Releases](https://github.com/turlamai/booklight/releases/latest).
+Download from [Releases](https://github.com/turlamai-labs/booklight/releases/latest).
 Assets follow `booklight-<version>-<os>-<arch>.<ext>`:
 
 | Platform | Installers | Portable zip (in-app updates) |
@@ -72,7 +72,7 @@ Assets follow `booklight-<version>-<os>-<arch>.<ext>`:
 Every release carries a checked `SHA256SUMS`, and the in-app updater
 consumes the Ed25519-signed `update-manifest.json` feed (key id
 `booklight-2026-11`; Sigstore provenance: `gh attestation verify <file>
--R turlamai/booklight`).
+-R turlamai-labs/booklight`).
 
 macOS release builds are Developer ID-signed and notarized by the release
 pipeline (a tag release fails closed without signing credentials). Local

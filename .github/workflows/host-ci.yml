@@ -10,7 +10,7 @@ on:
 
 env:
   GLAZE_PIN: 3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
-  # rivet/bridge landed in turlamai/rivet#493 (glaze#159 extraction).
+  # rivet/bridge landed in turlamai-labs/rivet#493 (glaze#159 extraction).
   GLAZE_RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # The Windows verified-TLS installer reads RIVET_PIN; the carrier pins the
   # rivet revision glaze itself is built against (same pairing as podlens).
@@ -34,9 +34,9 @@ jobs:
       - name: Install pinned Rivet + Glaze (catalog)
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
-          raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}"
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Glaze schema baseline must be committed current
         shell: bash
         run: |
@@ -82,9 +82,9 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
-          raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}"
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Linux webview runtime deps
         if: runner.os == 'Linux'
         run: |

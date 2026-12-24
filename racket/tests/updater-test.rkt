@@ -180,9 +180,9 @@
      (string-append default-update-base-url "/update-manifest.json"))
     ;; The production feed is the download edge; GitHub is the fallback.
     (check-equal? default-update-base-url
-                  "https://dl.jrtx.site/turlamai/booklight/releases/latest/download")
+                  "https://dl.jrtx.site/turlamai-labs/booklight/releases/latest/download")
     (check-equal? (manifest-url github-update-base-url)
-                  "https://github.com/turlamai/booklight/releases/latest/download/update-manifest.json"))
+                  "https://github.com/turlamai-labs/booklight/releases/latest/download/update-manifest.json"))
 
   (test-case "rollout bucket is sticky and persists to updater.json"
     (check-true (exact-integer? (rollout-bucket)))

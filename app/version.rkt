@@ -42,7 +42,7 @@
 ;; about trust changes, because the manifest signature and the artifact
 ;; SHA-256 are verified whichever host delivered the bytes.
 (define default-update-base-url
-  "https://dl.jrtx.site/turlamai/booklight/releases/latest/download")
+  "https://dl.jrtx.site/turlamai-labs/booklight/releases/latest/download")
 
 (define github-update-base-url
-  "https://github.com/turlamai/booklight/releases/latest/download")
+  "https://github.com/turlamai-labs/booklight/releases/latest/download")
