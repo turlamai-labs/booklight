@@ -15,7 +15,7 @@
 
 ## Current owner decision — 2026-11-18 quality-first
 
-This is a **non-commercial development product**. The previous 2026-10 authorization, pricing, trial, Pro and Permit/Commerce rollout decisions are canceled. Do not implement or restore checkout, activation, subscription, paid feature gates, trial expiry or update-entitlement windows. Keep source licenses, release-signature verification, privacy protections and tested data migration intact. Focus only on real product functionality, native platform parity, recovery, clear bilingual READMEs and honest website status. Read the [current family policy](https://github.com/turlamai/turlamai.github.io/blob/master/PORTFOLIO.md) before every development slice.
+This is a **non-commercial development product**. The previous 2026-10 authorization, pricing, trial, Pro and Permit/Commerce rollout decisions are canceled. Do not implement or restore checkout, activation, subscription, paid feature gates, trial expiry or update-entitlement windows. Keep source licenses, release-signature verification, privacy protections and tested data migration intact. Focus only on real product functionality, native platform parity, recovery, clear bilingual READMEs and honest website status. Read the [current family policy](https://github.com/turlamai-labs/turlamai.github.io/blob/master/PORTFOLIO.md) before every development slice.
 
 指引给 AI agent（及开发者）：如何理解、构建、运行、改动 Booklight。
 
@@ -81,8 +81,8 @@ racket host/verify.rkt     # 真实窗口验收（boot/e2e/s2–s5/drop 像素�
 - **损坏输入预算**：EPUB 与 PDF 都必须在领域核心内先校验资源预算（`EPUB_RESOURCE_LIMIT[...]` / `PDF_RESOURCE_LIMIT[...]`），失败即报错，不得先分配再失败
 - **视觉契约**：`design/DESIGN.md` 是设计系统的单一说明；三平台共享同一份
   web UI（`host/web/`）与 `design/prototype/shared.css` token，不得各做一套交互
-- **上游改动走上游**：缺能力先提 issue/PR 到 turlamai/glaze（载体）或
-  turlamai/rivet（领域核心依赖），不本地 hack
+- **上游改动走上游**：缺能力先提 issue/PR 到 turlamai-labs/glaze（载体）或
+  turlamai-labs/rivet（领域核心依赖），不本地 hack
 
 ## 项目结构
 
@@ -111,11 +111,11 @@ racket host/verify.rkt     # 真实窗口验收（boot/e2e/s2–s5/drop 像素�
 - **P1**：所有平台真实打包验收；测试和文档与 file-first 设计一致。
 - 研究工作台保持可用的非收费功能方向；以现有功能 Issue 与实际验收为准。
 - 旧 `library-*` RPC 已在 0.12.0 移除（三端客户端同步与打包验收完成后执行，issue #63）；旧客户端调用只会收到 unknown RPC 错误，不会重建任何书库数据。旧 `library.json` 与用户文件不可自动删除。
-- [Issue #20](https://github.com/turlamai/booklight/issues/20) 继续承载批注与 AI 的保存/隐私质量问题；此 PR 的方向与旧“书架保留”决策冲突时，以 2026-10-29 文件优先决策为准。
+- [Issue #20](https://github.com/turlamai-labs/booklight/issues/20) 继续承载批注与 AI 的保存/隐私质量问题；此 PR 的方向与旧“书架保留”决策冲突时，以 2026-10-29 文件优先决策为准。
 
 ## Documentation languages
 
-Public default documentation is English; maintain complete Chinese user paths in `*.zh-CN.md`, with reciprocal links. Update both languages when prices, quotas, installation, recovery, privacy or supported platforms change. API/protocol identifiers and commands remain unchanged; do not maintain a second normative protocol or implementation. Follow the [family language policy](https://github.com/turlamai/turlamai.github.io/blob/master/docs/DOCUMENTATION-LANGUAGES.md). Existing internal notes are not a claim that every document is bilingual.
+Public default documentation is English; maintain complete Chinese user paths in `*.zh-CN.md`, with reciprocal links. Update both languages when prices, quotas, installation, recovery, privacy or supported platforms change. API/protocol identifiers and commands remain unchanged; do not maintain a second normative protocol or implementation. Follow the [family language policy](https://github.com/turlamai-labs/turlamai.github.io/blob/master/docs/DOCUMENTATION-LANGUAGES.md). Existing internal notes are not a claim that every document is bilingual.
 
 ## Public product documentation
 

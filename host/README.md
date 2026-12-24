@@ -4,7 +4,7 @@ The rivet → glaze re-line keeps the Racket domain core (`racket/`) and the
 rivet backend (`app/backend.rkt`) untouched. This directory is the single
 web UI's backend adapter: it drives the production backend over real
 in-process RVT1 frames through `rivet/bridge` (extracted upstream from
-Podlens: turlamai/glaze#159 → turlamai/rivet#493) and exposes every
+Podlens: turlamai-labs/glaze#159 → turlamai-labs/rivet#493) and exposes every
 registered RPC 1:1 as a typed glaze route.
 
 ## Decisions
