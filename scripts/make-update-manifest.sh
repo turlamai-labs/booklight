@@ -64,7 +64,7 @@ KEY_ID="$(sed -nE 's/^\(define update-key-id "([^"]+)"\).*/\1/p' "$ROOT/app/vers
   exit 1
 }
 
-BASE_URL="${RELEASE_ASSET_BASE_URL:-https://github.com/turlamai/booklight/releases/download/$TAG}"
+BASE_URL="${RELEASE_ASSET_BASE_URL:-https://dl.jrtx.site/turlamai/booklight/releases/download/$TAG}"
 
 for artifact in "booklight-$VERSION-macos-arm64.zip" \
                 "booklight-$VERSION-macos-x64.zip" \
