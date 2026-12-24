@@ -77,6 +77,7 @@ one corpus, and every modification is a reviewed, reversible transaction.
 
 ### Changed
 
+- Intel macOS is dropped: macOS is Apple silicon only, so releases no longer build or ship the `macos-x64` DMG and ZIP, and the update feed carries the arm64 package alone.
 - Prototype alignment (#92 product-side): `host/web/app.css` drops its
   sub-12px copies to meet the shared 12px floor (`.tiny`, `.fpath`,
   `.side-item small`, `.aloc`, `.hint`, `.sg`, `.deck .cnt`, `.ccard .csrc`,

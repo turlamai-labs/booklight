@@ -82,7 +82,7 @@ jobs:
           grep -q "$PUB_B64" "$SCRATCH/app/version.rkt" || {
             echo "::error::scratch app/version.rkt did not take the throwaway key"; exit 1; }
           VERSION="$(tr -d '[:space:]' < VERSION)"
-          for suffix in macos-arm64.zip macos-x64.zip windows-x64.zip linux-x64.tar.gz linux-arm64.tar.gz; do
+          for suffix in macos-arm64.zip windows-x64.zip linux-x64.tar.gz linux-arm64.tar.gz; do
             head -c 4096 /dev/urandom > "$SCRATCH/dist/booklight-$VERSION-$suffix"
           done
           bash "$SCRATCH/scripts/make-update-manifest.sh" "v$VERSION" "$SCRATCH/dist" "$SCRATCH/private.der"
@@ -99,7 +99,7 @@ jobs:
           assert report["ok"], report["problems"]
           assert report["version"] == version
           assets = report["assets"]
-          assert len(assets) == 10, f"expected 10 bridge entries, got {len(assets)}"
+          assert len(assets) == 8, f"expected 8 bridge entries, got {len(assets)}"
           targets = {}
           for asset in assets:
               key = (asset["platform"], asset["architecture"], asset["installer"])

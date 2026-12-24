@@ -49,7 +49,7 @@
 
 | Platform | Feed entry | Install | Integrity | Failure handling |
 |---|---|---|---|---|
-| macOS arm64 / x64 | signed `macos`/`<arch>` zip (the DMG is the human installer, never a feed artifact) | zip → sha256 → unzip → atomic bundle swap in place, `.old` copy kept until relaunch, then relaunch the new bundle (`UpdaterInstaller`, `UpdateView.swift`) | Ed25519 wrapper signature + artifact sha256, both backend-side | swap failure or relaunch failure keeps the old bundle alive and reports; stale `.old` backups cleaned at next launch |
+| macOS arm64 | signed `macos`/`<arch>` zip (the DMG is the human installer, never a feed artifact) | zip → sha256 → unzip → atomic bundle swap in place, `.old` copy kept until relaunch, then relaunch the new bundle (`UpdaterInstaller`, `UpdateView.swift`) | Ed25519 wrapper signature + artifact sha256, both backend-side | swap failure or relaunch failure keeps the old bundle alive and reports; stale `.old` backups cleaned at next launch |
 | Windows x64 | signed `windows`/`x64` portable zip (the MSI stays on the release for humans) | portable zip → detached `update-install.cmd` handoff: wait for app exit → extract to a fresh dir (the rivet zip's top-level layout is preserved) → swap the install directory in place → relaunch; `update-failed.txt` / success markers report the outcome on next launch (`MainWindow.Update.cpp`) | Ed25519 wrapper signature + artifact sha256 | MSI-installed copies (`IsMsiInstall()`) never self-swap — the updater points at the releases page for the new MSI (`update.msi-installed`); a failed handoff leaves the old install untouched and the marker explains it on next launch |
 | Linux x64 / arm64 | signed tar.gz + signed AppImage per arch | three install shapes, detected at runtime (`install_shape()` in `linux/src/host.cpp`): **AppImage** — the backend selects the signed AppImage artifact (`install-flavor` = AppImage), stages the new image beside the running one and swaps atomically, host re-execs on consent; **deb/rpm** (exe under `/opt` or `/usr`) — no self-swap of a system-managed prefix, dialog points at the package manager; **tarball** — download kept, extraction hint | Ed25519 wrapper signature + artifact sha256 (the AppImage is a manifest artifact, not a sibling sidecar) | same non-crashing rule; a failed install never touches the running app |
 
@@ -82,7 +82,7 @@ client verifies.
 Inner manifest (decoded `payload`) — rivet's manifest schema:
 `application_id` `site.jrtx.booklight`, semver `version`, `channel`
 `stable`, `published_at`, and one `artifacts` entry per supported
-platform/architecture (macos arm64 + x64, windows x64, linux x64 +
+platform/architecture (macos arm64, windows x64, linux x64 +
 arm64) with `url`, `sha256`, `size`, `installer` and no `component`
 (single app). Clients pick their entry via rivet/distribution's
 platform + architecture filter, so every entry must be present and
