@@ -9,6 +9,7 @@ on:
 permissions:
   contents: write
   actions: write
+  pull-requests: read
 
 concurrency:
   group: version-release-main
@@ -22,9 +23,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Validate approval, version and signing configuration
+      - name: Verify exact merged release PR authorization
         env:
-          RELEASE_APPROVED: ${{ vars.BOOKLIGHT_STABLE_RELEASE_APPROVED }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          bash scripts/check-release-authorization.sh "VERSION"
+      - name: Validate version and signing configuration
+        env:
           DEVELOPER_ID_P12_B64: ${{ secrets.DEVELOPER_ID_P12_B64 }}
           DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -34,7 +41,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_APPROVED" == true ]] || { echo "::error::BOOKLIGHT_STABLE_RELEASE_APPROVED must be true"; exit 1; }
           for name in DEVELOPER_ID_P12_B64 DEVELOPER_ID_P12_PASSWORD ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_B64 UPDATE_ED25519_PRIVATE_KEY_B64; do
             [[ -n "${!name:-}" ]] || { echo "::error::$name is missing"; exit 1; }
           done
