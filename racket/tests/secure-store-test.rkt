@@ -4,6 +4,8 @@
 ;; and the redaction helper that keeps provider errors out of support logs.
 
 (require rackunit
+         racket/port
+         racket/system
          racket/file
          racket/path
          "../booklight/secure-store.rkt"
@@ -93,4 +95,75 @@
        (check-false (secure-store-read store "site.jrtx.booklight.test" "api-key")))
      (lambda ()
        (putenv "PATH" old-path)
+       (delete-directory/files root)))))
+
+;; Use isolated temporary profile namespaces and synthetic keys only.
+(when (eq? (system-type) 'windows)
+  (test-case "Windows migration verifies credentials and prevents resurrection"
+    (define root (make-temporary-file "booklight-wincred-~a" 'directory))
+    (define profile-a (build-path root "a"))
+    (define profile-b (build-path root "b"))
+    (make-directory* profile-a)
+    (make-directory* profile-b)
+    (define legacy (build-path profile-a "api-key"))
+    (define marker (build-path profile-a "wincred-migrated-v1"))
+    (define a (make-platform-secure-store profile-a))
+    (define b (make-platform-secure-store profile-b))
+    (dynamic-wind
+     void
+     (lambda ()
+       (call-with-output-file legacy (lambda (out) (write-bytes #"synthetic-legacy" out)))
+       (check-eq? (secure-store-backend-name a) 'wincred)
+       (check-false (secure-store-read a "other-service" account))
+       (check-true (file-exists? legacy))
+       (check-equal? (secure-store-read a service account) #"synthetic-legacy")
+       (check-true (file-exists? marker))
+       (check-false (file-exists? legacy))
+       (check-false (secure-store-read b service account))
+       (define reopened (make-platform-secure-store profile-a))
+       (check-equal? (secure-store-read reopened service account) #"synthetic-legacy")
+       (check-exn exn:fail?
+                  (lambda () (secure-store-write reopened service account (make-bytes 2561))))
+       (check-equal? (secure-store-read reopened service account) #"synthetic-legacy")
+       (check-false (file-exists? legacy))
+       (secure-store-delete reopened service account)
+       (call-with-output-file legacy (lambda (out) (write-bytes #"stale-legacy" out)))
+       (check-false (secure-store-read (make-platform-secure-store profile-a) service account)))
+     (lambda ()
+       (secure-store-delete a service account)
+       (secure-store-delete b service account)
+       (delete-directory/files root)))))
+
+(when (eq? (system-type) 'windows)
+  (test-case "Windows migrates a real CurrentUser DPAPI blob"
+    (define root (make-temporary-file "booklight-dpapi-~a" 'directory))
+    (define legacy (build-path root "api-key.dpapi"))
+    (define store (make-platform-secure-store root))
+    (define powershell (find-executable-path "powershell.exe"))
+    (dynamic-wind
+     void
+     (lambda ()
+       (unless powershell (error 'test "PowerShell required for legacy fixture"))
+       (define-values (proc stdout stdin stderr)
+         (subprocess #f #f #f powershell "-NoProfile" "-NonInteractive" "-Command"
+                     (string-append
+                      "Add-Type -AssemblyName System.Security;"
+                      "$b=[Text.Encoding]::UTF8.GetBytes('synthetic-dpapi-key');"
+                      "$p=[Security.Cryptography.ProtectedData]::Protect($b,$null,'CurrentUser');"
+                      "[Convert]::ToBase64String($p)")))
+       (close-output-port stdin)
+       (define blob (port->bytes stdout))
+       (define diagnostic (port->bytes stderr))
+       (close-input-port stdout)
+       (close-input-port stderr)
+       (subprocess-wait proc)
+       (check-equal? (subprocess-status proc) 0)
+       (check-true (positive? (bytes-length blob)))
+       (call-with-output-file legacy (lambda (out) (write-bytes blob out)))
+       (check-equal? (secure-store-read store service account) #"synthetic-dpapi-key")
+       (check-false (file-exists? legacy))
+       (check-equal? (secure-store-read (make-platform-secure-store root) service account)
+                     #"synthetic-dpapi-key"))
+     (lambda ()
+       (secure-store-delete store service account)
        (delete-directory/files root)))))

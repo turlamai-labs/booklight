@@ -183,6 +183,8 @@
     (error 'call "~a" (decode-value (frame-payload response))))
   (values (decode-value (frame-payload response)) events))
 
+(define (all-equal? xs v) (and (andmap (lambda (x) (string=? x v)) xs) #t))
+
 (define (event-name payload) (car payload))
 (define (event-value payload) (cadr payload))
 
@@ -610,6 +612,80 @@
 
 ;; stop-stream on a finished/unknown id is a silent no-op.
 (define-values (_noop _e13) (call "stop-stream" 999999))
+
+;; ---- agent tasks (session demo engine over the wire) ----
+;; Snapshot field order: connected grant grant-version docs task evidence
+;; proposals notes layouts transactions audit.
+
+
+(define-values (agent-idle _ea1) (call "agent-state"))
+(check-false (list-ref agent-idle 0))
+
+(define grant '("lab-a" "lab-b"))
+;; records cross as field-ordered wire lists (AgentGrant: docs read annotate
+;; edit) — the web UI sends camelCase JSON and the carrier codec converts;
+;; this wire-level test speaks the post-codec shape directly.
+(define-values (agent-connected _ea2)
+  ;; one record argument crosses as one field-ordered wire list
+  (call "agent-connect" (list grant #t #t #t)))
+(check-true (list-ref agent-connected 0))
+(check-equal? (list-ref agent-connected 2) 1)
+
+;; form validation crosses as a wire error with the localized message
+(check-exn exn:fail?
+           (lambda () (call "agent-start" "" "测量" grant)))
+
+(define-values (agent-running _ea3)
+  (call "agent-start" "找出影响测量可比性的条件" "测量 条件" grant))
+(check-equal? (list-ref (list-ref agent-running 4) 4) "running")
+
+;; staged phases run on the backend thread: poll to review
+(let loop ([deadline (+ (current-inexact-milliseconds) 30000)])
+  (define-values (snap _) (call "agent-state"))
+  (define status (list-ref (list-ref snap 4) 4))
+  (cond
+    [(member status '("review" "completed" "no-results"))
+     (check-not-false (member status '("review" "completed")))
+     (check-true (> (length (list-ref snap 5)) 0))   ; evidence
+     (check-true (> (length (list-ref snap 6)) 0))]  ; proposals
+    [(> (current-inexact-milliseconds) deadline)
+     (fail (format "agent task stuck at ~a" status))]
+    [else (sleep 0.2) (loop deadline)]))
+
+(define-values (snap-review _ea9) (call "agent-state"))
+(define pending-ids
+  (for/list ([p (in-list (list-ref snap-review 6))]
+             #:when (string=? (list-ref p 9) "pending"))
+    (list-ref p 0)))
+(check-true (pair? pending-ids))
+
+(define-values (plan _ea4) (call "agent-apply-preview" pending-ids))
+(check-true (void? (list-ref plan 0)))   ; blocked absent (Optional none)
+(check-false (list-ref plan 5))          ; one-time (annotate+edit granted)
+(check-equal? (list-ref plan 6) 1)       ; grant-version
+
+;; stale grant-version refuses the apply
+(check-exn exn:fail?
+           (lambda () (call "agent-apply" pending-ids #f 99)))
+
+(define-values (applied _ea5) (call "agent-apply" pending-ids #f 1))
+(check-true (> (length (list-ref applied 7)) 0))      ; notes landed
+(check-equal? (length (list-ref applied 9)) 1)        ; one transaction
+(check-true (all-equal? (map (lambda (p) (list-ref p 9))
+                             (list-ref applied 6))
+                        "applied"))
+
+(define-values (undone _ea6) (call "agent-undo"))
+(check-equal? (length (list-ref undone 7)) 0)         ; notes reverted
+(check-equal? (length (list-ref undone 9)) 0)         ; transaction popped
+
+
+(define-values (record-bytes _ea7) (call "agent-export-record"))
+(check-true (and (regexp-match? #"booklight-local-agent-record-v1" record-bytes) #t))
+(check-true (and (regexp-match? #"no MCP server" record-bytes) #t))
+
+(define-values (revoked _ea8) (call "agent-revoke"))
+(check-false (list-ref revoked 0))
 
 ;; ---- teardown ----
 

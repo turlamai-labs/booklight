@@ -1,5 +1,5 @@
 /* ==== Booklight 原型共享壳层 — tokens 与基础组件，见 design/DESIGN.md ==== */
-/* tokens 与 macos-host/Sources/RivetHost/Theme.swift 1:1；--mute/--line/--danger/--success 为宿主系统语义色的原型近似值。--accent-contrast 为原型新增：accent 之上的文字色，暗色下 accent 偏亮，改用深墨。 */
+/* tokens 与已退役的原生宿主镜像自此不再逐字节同步（SwiftUI 时代的 Theme.swift 已随三腿退役）：2026-11-26 对比度落地把 --accent/--accent-hover/--danger/--success 推进到 ≥4.5:1，并新增 --accent-contrast（accent 之上的文字色，暗色下 accent 偏亮，改用深墨）。产品只读取本文件，退役镜像不再回写。--mute/--line 仍是宿主系统语义色的原型近似值。 */
 :root {
   --bg: #F7F4EF; --sidebar: #EFEBE4; --panel: #FFFDF9; --panel-alt: #F2EEE7;
   --ink: #292524; --mute: #6F6860;
@@ -21,7 +21,7 @@
 body {
   min-height: 100vh; display: grid; place-items: center; padding: 40px 24px;
   background: radial-gradient(1200px 800px at 20% 0%, #EFECE6, #E2DED6 60%, #D6D1C7);
-  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   -webkit-font-smoothing: antialiased; color: var(--ink);
 }
 /* 窗口壳：三端信息架构一致，此处按 macOS 统一标题栏惯例绘制 */
@@ -175,7 +175,7 @@ body.mobile { display:block; min-height:100dvh; padding:0; background:var(--side
 .mobile .m-stack > * { display:block; }
 .mobile .m-muted { color:var(--mute); }
 .mobile .m-small { font-size:var(--mobile-small); line-height:1.6; }
-.mobile h1 { font:600 var(--mobile-title)/1.35 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; margin:12px 0 24px; letter-spacing:0; }
+.mobile h1 { font:600 var(--mobile-title)/1.35 system-ui,-apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC", sans-serif; margin:12px 0 24px; letter-spacing:0; }
 .mobile h2 { font-size:18px; line-height:1.5; font-weight:600; margin:0 0 16px; }
 .mobile h3 { font-size:16px; font-weight:600; line-height:1.5; }
 .mobile p { margin:0 0 16px; }
@@ -209,7 +209,7 @@ body.mobile { display:block; min-height:100dvh; padding:0; background:var(--side
 .mobile .m-prose { width:100%; max-width:608px; padding:32px 16px 48px; margin:0 auto; font:var(--read-size,17px)/1.9 var(--reading-serif); text-align:justify; overflow-wrap:anywhere; }
 .mobile .m-prose h1 { font:600 24px/1.5 var(--reading-serif); margin:8px 0 24px; text-align:start; }
 .mobile .m-prose p { margin:0 0 1em; }
-.mobile .m-prose .m-chapter { font:13px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC",sans-serif; text-align:start; }
+.mobile .m-prose .m-chapter { font:13px/1.5 system-ui,-apple-system,"Segoe UI","PingFang SC","Noto Sans CJK SC", sans-serif; text-align:start; }
 .mobile .m-prose blockquote { padding:16px 0; margin:16px 0; font-size:16px; }
 .mobile .m-prose mark { color:var(--reading-light-ink); background:var(--hl-yellow); padding:0; border-radius:4px; }
 .mobile .m-prose mark.blue { background:var(--hl-blue); }
@@ -238,7 +238,7 @@ body.mobile { display:block; min-height:100dvh; padding:0; background:var(--side
 .mobile .m-ai { min-height:100dvh; display:flex; flex-direction:column; }
 .mobile .m-context { padding:16px; font:16px/1.9 var(--reading-serif); background:var(--reader-bg); color:var(--reader-ink); }
 .mobile .m-context p { margin:0; }
-.mobile .m-context small { display:block; font:12px/1.6 system-ui,sans-serif; margin-bottom:8px; }
+.mobile .m-context small { display:block; font:12px/1.6 system-ui,"Noto Sans CJK SC", sans-serif; margin-bottom:8px; }
 .mobile .m-tabs { display:flex; gap:8px; margin:16px 0; }
 .mobile .m-tabs button { flex:1; }
 .mobile .m-chat { flex:1; min-height:100px; }
@@ -264,7 +264,7 @@ body.mobile { display:block; min-height:100dvh; padding:0; background:var(--side
 .mobile .m-dialog dl { display:grid; grid-template-columns:80px 1fr; gap:12px; font-size:14px; margin:16px 0; }
 .mobile .m-dialog dt { color:var(--mute); }
 .mobile .m-dialog dd { overflow-wrap:anywhere; }
-.mobile .m-dialog pre { font:13px/1.7 system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--panel-alt); margin-top:12px; }
+.mobile .m-dialog pre { font:13px/1.7 system-ui,"Noto Sans CJK SC", sans-serif; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; background:var(--panel-alt); margin-top:12px; }
 .mobile summary { display:flex; align-items:center; min-height:44px; cursor:pointer; font-size:14px; color:var(--ink); }
 .mobile .m-dialog details { margin-top:16px; }
 .mobile .m-read-progress { width:100%; margin-top:8px; }
@@ -282,3 +282,11 @@ body.mobile { display:block; min-height:100dvh; padding:0; background:var(--side
 @media(prefers-reduced-motion:reduce) { .mobile * { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }
 
 .mobile .m-notice-wrap {max-width:390px;margin-inline:auto;}
+
+/* ---- temperament profile pass ---- */
+/* typography baseline (family standard 2026-11-26-temperament-profiles): CJK/Latin spacing and kinsoku come from the rendering layer,
+   never from typed spaces (§4, §10). Values stay in the token block above. */
+body { text-autospace: normal; line-break: strict; }
+::selection { background: var(--accent-soft); color: var(--ink); }
+/* Paired neutral scrollbar for both themes; thin and non-distracting. */
+html { scrollbar-color: var(--line) transparent; }

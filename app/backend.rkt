@@ -25,6 +25,8 @@
          racket/list
          racket/string
          rivet/backend
+         (rename-in "../racket/booklight/agent.rkt"
+                    (agent-export-record agent-session-export))
          (prefix-in epub: "../racket/booklight/epub.rkt")
          (prefix-in llm: "../racket/booklight/llm.rkt")
          (prefix-in pdfedit: "../racket/booklight/pdfedit.rkt")
@@ -589,6 +591,288 @@
 
 (define-rpc (update-state : Bytes)
   (jsexpr->bytes (update-state-snapshot)))
+
+;; ---- agent tasks (session-scoped demo engine, AGENT-INTERFACE.md §12) ----
+
+;; RVT1 has no floats: anchor rects cross as normalized CropBox milli-units
+;; (0..1000, top-left origin). Status/type enums project as strings. The
+;; engine owns all state; these RPCs are thin typed wrappers.
+
+(define-enum AgentTaskStatus (running review completed paused cancelled failed no-results))
+(define-enum AgentProposalType (annotation layout))
+(define-enum AgentProposalStatus (pending applied rejected undone))
+
+(define-record AgentBlock
+  ([page : Int64]
+   [title : String]
+   [text : String]
+   [rect-milli : (List Int64)]))
+
+(define-record AgentDocInfo
+  ([id : String]
+   [name : String]
+   [pages : Int64]
+   [revision : Int64]
+   [blocks : (List AgentBlock)]))
+
+(define-record AgentGrant
+  ([docs : (List String)]
+   [read : Bool]
+   [annotate : Bool]
+   [edit : Bool]))
+
+(define-record AgentAnchor
+  ([document-id : String]
+   [revision : Int64]
+   [page-index : Int64]
+   [page-label : String]
+   [rect-milli : (List Int64)]
+   [quote : String]))
+
+(define-record AgentEvidence
+  ([id : String]
+   [document-id : String]
+   [anchor : AgentAnchor]))
+
+(define-record AgentProposal
+  ([id : String]
+   [type : AgentProposalType]
+   [document-id : String]
+   [base-revision : Int64]
+   [anchor : AgentAnchor]
+   [note : String]
+   [before : (Optional String)]
+   [after : (Optional String)]
+   [selected : Bool]
+   [status : AgentProposalStatus]))
+
+(define-record AgentPageNote
+  ([document-id : String]
+   [page : Int64]
+   [note : String]))
+
+(define-record AgentLayoutState
+  ([key : String]
+   [value : String]))
+
+(define-record AgentTransaction
+  ([id : String]
+   [proposal-count : Int64]
+   [documents : (List String)]
+   [after-revisions : (List Int64)]))
+
+(define-record AgentAuditEntry
+  ([id : String]
+   [at-ms : Int64]
+   [task-id : String]
+   [action : String]
+   [message : String]))
+
+(define-record AgentTaskView
+  ([id : String]
+   [objective : String]
+   [keywords : String]
+   [docs : (List String)]
+   [status : AgentTaskStatus]
+   [phase : Int64]
+   [error : (Optional String)]))
+
+(define-record AgentSnapshot
+  ([connected : Bool]
+   [grant : AgentGrant]
+   [grant-version : Int64]
+   [docs : (List AgentDocInfo)]
+   [task : (Optional AgentTaskView)]
+   [evidence : (List AgentEvidence)]
+   [proposals : (List AgentProposal)]
+   [notes : (List AgentPageNote)]
+   [layouts : (List AgentLayoutState)]
+   [transactions : (List AgentTransaction)]
+   [audit : (List AgentAuditEntry)]))
+
+;; The apply-review plan: what the confirm dialog shows, plus `blocked` —
+;; a localized staleness message that replaces the whole plan when the
+;; proposals can no longer be located reliably.
+(define-record AgentApplyPlan
+  ([blocked : (Optional String)]
+   [annotation-count : Int64]
+   [layout-count : Int64]
+   [documents : (List String)]
+   [revisions : (List Int64)]
+   [one-time : Bool]
+   [grant-version : Int64]))
+
+(define (agent-block->dto b)
+  (AgentBlock (agent-block-page b)
+              (agent-block-title b)
+              (agent-block-text b)
+              (agent-block-rect-milli b)))
+
+(define (agent-doc->dto d)
+  (AgentDocInfo (agent-doc-id d)
+                (agent-doc-name d)
+                (agent-doc-pages d)
+                (agent-doc-revision d)
+                (map agent-block->dto (agent-doc-blocks d))))
+
+(define (agent-grant->dto g)
+  (AgentGrant (agent-grant-docs g)
+              (agent-grant-read g)
+              (agent-grant-annotate g)
+              (agent-grant-edit g)))
+
+(define (agent-anchor->dto a)
+  (AgentAnchor (agent-anchor-document-id a)
+               (agent-anchor-revision a)
+               (agent-anchor-page-index a)
+               (agent-anchor-page-label a)
+               (agent-anchor-rect-milli a)
+               (agent-anchor-quote a)))
+
+(define (agent-evidence->dto e)
+  (AgentEvidence (agent-evidence-id e)
+                 (agent-evidence-document-id e)
+                 (agent-anchor->dto (agent-evidence-anchor e))))
+
+;; Optional strings cross as void when absent (the engine uses #f).
+(define (opt-str v) (if (eq? v #f) (void) v))
+
+(define (agent-proposal->dto p)
+  (AgentProposal (agent-proposal-id p)
+                 (AgentProposalType (agent-proposal-type p))
+                 (agent-proposal-document-id p)
+                 (agent-proposal-base-revision p)
+                 (agent-anchor->dto (agent-proposal-anchor p))
+                 (agent-proposal-note p)
+                 (opt-str (agent-proposal-before p))
+                 (opt-str (agent-proposal-after p))
+                 (agent-proposal-selected p)
+                 (AgentProposalStatus (agent-proposal-status p))))
+
+(define (agent-note->dto n)
+  (AgentPageNote (agent-page-note-document-id n)
+                 (agent-page-note-page n)
+                 (agent-page-note-note n)))
+
+(define (agent-tx->dto t)
+  (AgentTransaction (agent-transaction-id t)
+                    (length (agent-transaction-proposal-ids t))
+                    (agent-transaction-documents t)
+                    (agent-transaction-after-revisions t)))
+
+(define (agent-audit->dto a)
+  (AgentAuditEntry (agent-audit-entry-id a)
+                   (agent-audit-entry-at-ms a)
+                   (agent-audit-entry-task-id a)
+                   (symbol->string (agent-audit-entry-action a))
+                   (agent-audit-entry-message a)))
+
+(define (agent-task->dto t)
+  (AgentTaskView (agent-task-id t)
+                 (agent-task-objective t)
+                 (agent-task-keywords t)
+                 (agent-task-docs t)
+                 (AgentTaskStatus (agent-task-status t))
+                 (agent-task-phase t)
+                 (opt-str (agent-task-error t))))
+
+(define (agent-snapshot->dto snap)
+  (AgentSnapshot (hash-ref snap 'connected)
+                 (agent-grant->dto (hash-ref snap 'grant))
+                 (hash-ref snap 'grant-version)
+                 (map agent-doc->dto (hash-ref snap 'docs))
+                 (let ([t (hash-ref snap 'task)]) (if t (agent-task->dto t) (void)))
+                 (map agent-evidence->dto (hash-ref snap 'evidence))
+                 (map agent-proposal->dto (hash-ref snap 'proposals))
+                 (map agent-note->dto (hash-ref snap 'notes))
+                 (map (lambda (l) (AgentLayoutState (agent-layout-key l)
+                                                    (agent-layout-value l)))
+                      (hash-ref snap 'layouts))
+                 (map agent-tx->dto (hash-ref snap 'transactions))
+                 (map agent-audit->dto (hash-ref snap 'audit))))
+
+(define-rpc (agent-state : AgentSnapshot)
+  (agent-snapshot->dto (agent-snapshot)))
+
+(define-rpc (agent-connect [grant : AgentGrant] : AgentSnapshot)
+  (agent-snapshot->dto
+   (agent-connect!
+    (record-ref grant 'docs)
+    (record-ref grant 'read)
+    (record-ref grant 'annotate)
+    (record-ref grant 'edit))))
+
+(define-rpc (agent-revoke : AgentSnapshot)
+  (agent-snapshot->dto (agent-revoke!)))
+
+(define-rpc (agent-start [objective : String]
+                         [keywords : String]
+                         [docs : (List String)]
+                         : AgentSnapshot)
+  (agent-snapshot->dto
+   (agent-start! objective keywords docs)))
+
+(define-rpc (agent-stop : AgentSnapshot)
+  (agent-snapshot->dto (agent-stop!)))
+
+(define-rpc (agent-takeover : AgentSnapshot)
+  (agent-snapshot->dto (agent-takeover!)))
+
+(define-rpc (agent-resume : AgentSnapshot)
+  (agent-snapshot->dto (agent-resume!)))
+
+(define-rpc (agent-new-task : AgentSnapshot)
+  (agent-snapshot->dto (agent-new-task!)))
+
+(define-rpc (agent-update-proposal [id : String]
+                                   [note : String]
+                                   [selected : Bool]
+                                   : AgentSnapshot)
+  (agent-snapshot->dto (agent-update-proposal! id note selected)))
+
+;; A duplicate layout proposal is not an error: the RPC returns the
+;; unchanged snapshot and the UI (which holds it) surfaces the toast.
+(define-rpc (agent-propose-layout [evidence-id : String] : AgentSnapshot)
+  (agent-propose-layout! evidence-id)
+  (agent-snapshot->dto (agent-snapshot)))
+
+(define-rpc (agent-reject-proposal [id : String] : AgentSnapshot)
+  (agent-snapshot->dto (agent-reject-proposal! id)))
+
+(define-rpc (agent-reject-selected : AgentSnapshot)
+  (agent-snapshot->dto (agent-reject-selected!)))
+
+(define-rpc (agent-apply-preview [ids : (List String)] : AgentApplyPlan)
+  (define plan (agent-apply-preview! ids))
+  (if (hash-ref plan 'blocked)
+      (AgentApplyPlan (hash-ref plan 'blocked) 0 0 '() '() #f
+                      (hash-ref plan 'grant-version))
+      (AgentApplyPlan (void)
+                      (hash-ref plan 'annotation-count)
+                      (hash-ref plan 'layout-count)
+                      (hash-ref plan 'documents)
+                      (hash-ref plan 'revisions)
+                      (hash-ref plan 'one-time)
+                      (hash-ref plan 'grant-version))))
+
+(define-rpc (agent-apply [ids : (List String)]
+                         [one-time : Bool]
+                         [grant-version : Int64]
+                         : AgentSnapshot)
+  (agent-snapshot->dto
+   (agent-apply! ids one-time grant-version)))
+
+(define-rpc (agent-undo : AgentSnapshot)
+  (agent-snapshot->dto (agent-undo!)))
+
+(define-rpc (agent-refresh-proposals : AgentSnapshot)
+  (agent-snapshot->dto (agent-refresh-proposals!)))
+
+;; JSON bytes of the whole session record (the §12 export path).
+;; the RPC name collides with the engine function; the session exporter
+;; is renamed on import so the handler calls the engine, not itself
+(define-rpc (agent-export-record : Bytes)
+  (jsexpr->bytes (agent-session-export)))
 
 ;; ---- transports ----
 

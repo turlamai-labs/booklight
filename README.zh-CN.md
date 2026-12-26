@@ -4,7 +4,7 @@
 
 [English](README.md) · **简体中文**
 
-[发布版本](https://github.com/turlamai/booklight/releases) · [CI](https://github.com/turlamai/booklight/actions/workflows/ci.yml) · [许可证](LICENSE)
+[发布版本](https://github.com/turlamai-labs/booklight/releases) · [CI](https://github.com/turlamai-labs/booklight/actions/workflows/ci.yml) · [许可证](LICENSE)
 
 Booklight 是 macOS、Windows、Linux 上的 PDF / EPUB 阅读器与轻量 PDF 编辑器。它**不是 iBooks 式书库管理器**。文件留在原来的目录中；不建立应用私有书库、封面仓库或数据库，不记录阅读时长、目标和连续阅读天数。
 
@@ -27,9 +27,22 @@ Booklight 是 macOS、Windows、Linux 上的 PDF / EPUB 阅读器与轻量 PDF �
 
 ## 架构
 
-一份 web UI（`host/web/`）跑在 [glaze](https://github.com/turlamai/glaze) 载体
+一份 web UI（`host/web/`）跑在 [glaze](https://github.com/turlamai-labs/glaze) 载体
 （系统 WebView + 内嵌 Racket CS runtime）上，macOS、Windows、Linux 共用同一界面。
 PDF 渲染用 pdf.js；页级手术留在自研 Racket 读写器（`racket/booklight/pdfdoc.rkt`）。
+
+## 命令行（不开窗口）
+
+同一套 Racket 核心也可以通过 `racket cli/main.rkt` 一次性调用，agent 或脚本不开 web UI 就能打开文档、列出批注、导出批注。每条命令输出一个按键排序的 JSON 对象，先看 `ok`。退出码：0 成功 · 1 失败 · 2 用法错误。
+
+```bash
+racket cli/main.rkt open book.epub                        # 标题、章节/页数、目录
+racket cli/main.rkt annotations book.pdf                  # 已保存的批注与书签
+racket cli/main.rkt export annotations book.pdf --output notes.md
+racket cli/main.rkt operations                            # agent 操作表
+```
+
+`--config-dir <dir>` 指定 Booklight 配置目录（默认桌面实例的那份）。CLI 不写批注库——批注库归桌面实例——因此两者可以同时运行；`export` 的目标落在批注库里会被拒绝。完整操作表见 [docs/AGENT-OPERATIONS.md](docs/AGENT-OPERATIONS.md)。
 
 一份 Racket 领域核心经类型化 RPC（RVT1）连接载体。RPC 契约只有一套
 （`glaze-schema.json`）：旧书库端点已移除，载体使用当前 schema。
@@ -45,7 +58,7 @@ racket host/verify.rkt
 
 ## 安装
 
-从 [Releases](https://github.com/turlamai/booklight/releases/latest) 下载。
+从[产品页](https://booklight.jrtx.site/)下载；安装包经 `dl.jrtx.site` 中转，无法访问时回退到 [GitHub Releases](https://github.com/turlamai-labs/booklight/releases/latest)，发布说明也在那里。
 资产统一按 `booklight-<version>-<os>-<arch>.<ext>` 命名：
 
 | 平台 | 安装器 | 便携 zip（应用内更新） |
@@ -56,7 +69,7 @@ racket host/verify.rkt
 
 每个版本都带校验过的 `SHA256SUMS`；应用内更新消费 Ed25519 签名的
 `update-manifest.json` feed（key id `booklight-2026-11`；Sigstore 溯源：
-`gh attestation verify <file> -R turlamai/booklight`）。
+`gh attestation verify <file> -R turlamai-labs/booklight`）。
 
 macOS 发布构建由发布流水线完成 Developer ID 签名与公证（缺少签名凭据时
 tag 发布会直接失败）。本地开发构建仅有 ad-hoc 签名：首次启动右键应用选

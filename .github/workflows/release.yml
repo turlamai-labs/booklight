@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -28,6 +29,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Require production tag and Apple credentials
+        shell: bash
+        env:
+          DEVELOPER_ID_P12_B64: ${{ secrets.DEVELOPER_ID_P12_B64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/tags/v* ]] || { echo "::error::Release requires a version tag"; exit 1; }
+          for name in DEVELOPER_ID_P12_B64 DEVELOPER_ID_P12_PASSWORD ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_B64; do
+            [[ -n "${!name:-}" ]] || { echo "::error::$name is missing"; exit 1; }
+          done
       - name: Check tag matches VERSION and app/version.rkt
         run: bash scripts/check-release-version.sh "${{ github.ref_name }}"
       - name: Check CHANGELOG
@@ -80,8 +95,9 @@ jobs:
           architecture: ${{ matrix.racket-arch }}
       - name: Install Rivet + Glaze (catalog)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Provision Developer ID certificate
         if: env.MACOS_SIGNING_CONFIGURED == 'true'
         env:
@@ -284,8 +300,9 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Install Rivet + Glaze (catalog)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Install packaging tooling
         run: |
           sudo apt-get update
@@ -425,9 +442,10 @@ jobs:
         with:
           version: stable
           distribution: full
-      - name: Install Glaze (catalog; glaze/update signs and gates the feed)
+      - name: Install pinned Rivet (catalog; rivet/distribution signs and gates the feed)
         run: |
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/glaze.git#${{ needs.validate.outputs.glaze-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Install OpenSSL 3
         run: brew install openssl@3
       - uses: actions/download-artifact@v4
@@ -445,9 +463,10 @@ jobs:
           set -euo pipefail
           umask 077
           # The repo secret holds the private OneAsymmetricKey DER, base64
-          # (scripts/update-keys.sh). Materialize it as a PEM file for the
-          # glaze signer; OpenSSL 3 reads the Ed25519 PKCS8 DER (macOS's
-          # LibreSSL cannot do Ed25519).
+          # (scripts/update-keys.sh). Materialize it as a PEM file for
+          # make-update-manifest.sh (which also accepts the DER directly);
+          # OpenSSL 3 reads the Ed25519 PKCS8 DER (macOS's LibreSSL cannot
+          # do Ed25519).
           OPENSSL3="$(brew --prefix openssl@3)/bin/openssl"
           KEY_FILE=$(mktemp)
           DER_FILE=$(mktemp)
@@ -507,9 +526,11 @@ jobs:
           printf '%s' "$UPDATE_ED25519_PRIVATE_KEY_B64" | base64 --decode > "$DER_FILE"
           "$OPENSSL3" pkey -inform DER -in "$DER_FILE" -out "$KEY_FILE"
           "$OPENSSL3" pkey -in "$KEY_FILE" -pubout -out "$RUNNER_TEMP/update-public.pem"
-          raco glaze verify-release-assets public/update-manifest.json public \
-            "$RUNNER_TEMP/update-public.pem" \
-            --base-url "https://github.com/turlamai/booklight/releases/download/${{ github.ref_name }}" \
+          KEY_ID="$(sed -nE 's/^\(define update-key-id "([^"]+)"\).*/\1/p' app/version.rkt | head -n1)"
+          racket scripts/verify-release-assets.rkt public/update-manifest.json \
+            "$RUNNER_TEMP/update-public.pem" public \
+            --base-url "https://dl.jrtx.site/turlamai-labs/booklight/releases/download/${{ github.ref_name }}" \
+            --key-id "$KEY_ID" \
             --json
         env:
           UPDATE_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_ED25519_PRIVATE_KEY_B64 }}
@@ -518,18 +539,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$GITHUB_REF_NAME" -R turlamai/booklight >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" public/* --clobber -R turlamai/booklight
+          if gh release view "$GITHUB_REF_NAME" -R turlamai-labs/booklight >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" public/* --clobber -R turlamai-labs/booklight
           else
             gh release create "$GITHUB_REF_NAME" public/* \
-              -R turlamai/booklight \
+              -R turlamai-labs/booklight \
               --title "Booklight $GITHUB_REF_NAME" \
               --generate-notes
           fi
-          gh release view "$GITHUB_REF_NAME" -R turlamai/booklight --json assets --jq '.assets[].name' |
+          gh release view "$GITHUB_REF_NAME" -R turlamai-labs/booklight --json assets --jq '.assets[].name' |
             while IFS= read -r name; do
               if [ ! -f "public/$name" ]; then
-                gh release delete-asset "$GITHUB_REF_NAME" "$name" --yes -R turlamai/booklight
+                gh release delete-asset "$GITHUB_REF_NAME" "$name" --yes -R turlamai-labs/booklight
               fi
             done
       - name: Attest public build provenance

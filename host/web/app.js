@@ -12,7 +12,18 @@ const e2e = params.get("e2e") === "1";
 
 let I18N = { zh: {}, en: {} };
 let lang = localStorage.getItem("booklight-lang") || "zh";
-let appTheme = localStorage.getItem("booklight-theme") || "light";
+const appThemeMedia = window.matchMedia("(prefers-color-scheme: dark)");
+function loadAppThemePreference() {
+  try {
+    const value = localStorage.getItem("booklight-theme");
+    return value === "dark" || value === "light" ? value : null;
+  } catch { return null; }
+}
+let appThemePreference = loadAppThemePreference();
+function resolveAppTheme() {
+  return appThemePreference || (appThemeMedia.matches ? "dark" : "light");
+}
+let appTheme = resolveAppTheme();
 let settings = null;
 let docs = [];            // open documents: {path, kind, title, view, chapter, page}
 let active = null;        // active doc
@@ -42,17 +53,26 @@ function dirName(p) { const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")
 function kindOf(p) { return /\.epub$/i.test(p) ? "epub" : "pdf"; }
 
 async function rpc(name, args) {
-  const res = await fetch("/api/rpc/" + name, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(args || {}),
-  });
-  const text = await res.text();
-  let json = null; try { json = JSON.parse(text); } catch (_) {}
-  if (!res.ok) {
-    const msg = (json && (json.error || json.message)) || text || ("HTTP " + res.status);
-    throw new Error(msg);
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/rpc/" + name, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(args || {}),
+      // e2e stages must fail loudly instead of hanging forever
+      signal: e2e ? AbortSignal.timeout(30000) : undefined,
+    });
+    const text = await res.text();
+    let json = null; try { json = JSON.parse(text); } catch (_) {}
+    if (!res.ok) {
+      const msg = (json && (json.error || json.message)) || text || ("HTTP " + res.status);
+      throw new Error(msg);
+    }
+    return json;
+  } finally {
+    if (e2e) {
+      (window.__rpcLog = window.__rpcLog || []).push(name + ":" + Math.round(performance.now() - t0) + "ms");
+    }
   }
-  return json;
 }
 async function post(path, body) {
   const res = await fetch(path, {
@@ -80,9 +100,19 @@ function applyI18n() {
   $("#nextChapter").textContent = t("ui.menu.next-page");
   $("#fontLabel").textContent = Math.round(fontPermille / 10) + "%";
 }
+// R1: the icon shows the theme you are in; the name is the theme a click switches to.
+const THEME_ICONS = {
+  light: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>',
+  dark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.2A8.2 8.2 0 0 1 8.8 4a8.4 8.4 0 1 0 11.2 11.2Z"/></svg>'
+};
 function applyTheme() {
-  $("#app").classList.toggle("dark", appTheme === "dark");
-  $("#themeBtn").title = appTheme === "dark" ? t("ui.toolbar.theme-light") : t("ui.toolbar.theme-dark");
+  // dark tokens live on the documentElement: the body backdrop and the
+  // dialogs (siblings of #app) must follow the app appearance too
+  document.documentElement.classList.toggle("dark", appTheme === "dark");
+  const themeLabel = appTheme === "dark" ? t("ui.toolbar.theme-light") : t("ui.toolbar.theme-dark");
+  $("#themeBtn").title = themeLabel;
+  $("#themeBtn").setAttribute("aria-label", themeLabel);
+  $("#themeBtn").innerHTML = THEME_ICONS[appTheme] || THEME_ICONS.light;
   const r = $("#reader");
   r.className = "reader " + (readTheme === "system" ? "system" : readTheme);
   r.style.setProperty("--read-size", (17 * fontPermille / 1000) + "px");
@@ -140,6 +170,10 @@ function renderTabs() {
   });
 }
 function closeDoc(d) {
+  if (d.editBusy || d.annotationSave) return announce(t("ui.notes.save-pending"));
+  if (d.recoveryPending) { announce(t("ui.notes.recovery-pending")); return; }
+  if (d.dirty) { announce(t("ui.pdf.pending-body")); return; }
+  hideSelbar();
   docs = docs.filter(x => x !== d);
   if (active === d) active = docs[docs.length - 1] || null;
   if (active) renderReader(); else renderLibrary();
@@ -175,8 +209,9 @@ async function openPath(p) {
       }
       docs.push(d);
     }
+    hideSelbar();
     active = d;
-    if (kind === "pdf") { try { await loadAnnotations(); } catch (_) { active.annotations = []; } }
+    if (kind === "pdf" && !d.annotationsLoaded) await loadAnnotations(d);
     await rpc("update-recents", { path: p, page: kind === "epub" ? d.chapter : d.page, scrollRatioScaled: 0 });
     settings = await rpc("get-settings", {});
     await renderReader();
@@ -186,8 +221,17 @@ async function openPath(p) {
 }
 
 // ---- reader --------------------------------------------------------------
+let readerRenderVersion = 0;
 async function renderReader() {
   if (!active) return renderLibrary();
+  const d = active;
+  $("#statusSave").textContent = d.annotationSave ? t("ui.notes.save-pending") : d.recoveryPending ? t("ui.notes.recovery-pending") : "";
+  const version = ++readerRenderVersion;
+  const current = () => active === d && version === readerRenderVersion && !$("#view-reader").hidden;
+  hideSelbar();
+  d.shell = null;
+  $("#prose").innerHTML = "";
+  $("#pdfMenuBtn").hidden = true;
   $("#view-library").hidden = true;
   $("#view-reader").hidden = false;
   $("#view-settings").hidden = true;
@@ -203,20 +247,23 @@ async function renderReader() {
     $("#nextChapter").disabled = active.chapter >= active.view.chapters;
     $("#readTheme").disabled = false; $("#fontMinus").disabled = false; $("#fontPlus").disabled = false;
     $("#pdfMenuBtn").hidden = true; $("#pendingbar").hidden = true; hideSelbar();
-    await renderChapter();
+    await renderChapter(d, current);
   } else {
     $("#docSub").textContent = t("ui.viewer.pdf-info", active.pageCount || "…");
     $("#chapterStatus").textContent = t("ui.viewer.page-status", active.page, active.pageCount || 0);
     $("#prevChapter").disabled = active.page <= 1;
     $("#nextChapter").disabled = active.page >= (active.pageCount || 1);
     $("#readTheme").disabled = true; $("#fontMinus").disabled = true; $("#fontPlus").disabled = true;
-    await renderPdf();
+    await renderPdf(d, current);
   }
+  if (!current()) return;
   renderSide();
   applyTheme();
 }
-async function renderChapter() {
-  const html = await rpc("epub-chapter-html", { path: active.path, index: active.chapter });
+async function renderChapter(d, current) {
+  const chapter = d.chapter;
+  const html = await rpc("epub-chapter-html", { path: d.path, index: chapter });
+  if (!current() || d.chapter !== chapter) return;
   const doc = new DOMParser().parseFromString(b64ToText(html), "text/html");
   doc.querySelectorAll("script,style,link,iframe,object").forEach(n => n.remove());
   const prose = $("#prose");
@@ -256,13 +303,20 @@ function rectToView(viewport, r) {
   const [x2, y2] = viewport.convertToViewportPoint(r.x + r.width, r.y + r.height);
   return { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
 }
-async function renderPdf() {
+async function renderPdf(d, current) {
+  const bytes = d.bytes;
+  const pageNumber = d.page;
+  const valid = () => current() && d.bytes === bytes && d.page === pageNumber;
   const lib = await ensurePdfjs();
-  if (!active.pdf) {
-    active.pdf = await lib.getDocument(Object.assign({ data: active.bytes.slice(0) }, PDF_FONTS)).promise;
-    active.pageCount = active.pdf.numPages;
+  if (!valid()) return;
+  if (!d.pdf) {
+    const pdf = await lib.getDocument(Object.assign({ data: bytes.slice(0) }, PDF_FONTS)).promise;
+    if (!valid()) { await pdf.destroy(); return; }
+    d.pdf = pdf;
+    d.pageCount = pdf.numPages;
   }
-  const page = await active.pdf.getPage(active.page);
+  const page = await d.pdf.getPage(pageNumber);
+  if (!valid()) return;
   const viewport = page.getViewport({ scale: 1.5 });
   const prose = $("#prose");
   prose.innerHTML = "";
@@ -280,11 +334,12 @@ async function renderPdf() {
   hl.className = "hl-layer";
   wrap.append(canvas, tl, hl);
   prose.appendChild(wrap);
-  active.shell = { wrap, canvas, tl, hl, viewport, page };
   await Promise.all([
     page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise,
     lib.renderTextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport }).promise,
   ]);
+  if (!valid()) return;
+  d.shell = { wrap, canvas, tl, hl, viewport, page };
   paintAnnotations();
   $("#docSub").textContent = t("ui.viewer.pdf-info", active.pageCount);
   $("#chapterStatus").textContent = t("ui.viewer.page-status", active.page, active.pageCount);
@@ -307,20 +362,38 @@ function paintAnnotations() {
     });
   });
 }
-async function loadAnnotations() {
+async function loadAnnotations(d = active) {
+  if (!d) return;
+  if (d.annotationsLoaded) return;
+  if (d.annotationLoad) return d.annotationLoad;
+  d.annotationLoad = (async () => {
   const sidecar = !!(settings && settings.annotationSidecar);
-  const doc = await rpc("load-annotations", { pdfPath: active.path, sidecar });
+  const doc = await rpc("load-annotations", { pdfPath: d.path, sidecar });
   const data = doc.data ? JSON.parse(b64ToText(doc.data)) : {};
-  active.annotations = data.annotations || [];
-  active.bookmarks = data.bookmarks || [];
-  active.recoveryPending = !!doc.recoveryPending;
+  d.annotations = data.annotations || [];
+  d.bookmarks = data.bookmarks || [];
+  d.recoveryPending = !!doc.recoveryPending;
+  d.annotationsLoaded = true;
+  })();
+  try { await d.annotationLoad; } finally { d.annotationLoad = null; }
 }
-async function saveAnnotations() {
+async function saveAnnotations(d = active) {
+  if (!d || !d.annotationsLoaded) throw new Error("Annotations not loaded");
   const sidecar = !!(settings && settings.annotationSidecar);
-  const payload = { annotations: active.annotations || [], bookmarks: active.bookmarks || [] };
+  const payload = { annotations: d.annotations || [], bookmarks: d.bookmarks || [] };
   const b64 = bytesToB64(new TextEncoder().encode(JSON.stringify(payload)));
-  await rpc("set-annotations", { pdfPath: active.path, sidecar, data: b64 });
-  active.recoveryPending = false;
+  const previous = d.annotationSave || Promise.resolve();
+  const job = previous.catch(() => {}).then(async () => {
+    try {
+      await rpc("set-annotations", { pdfPath: d.path, sidecar, data: b64 });
+      d.recoveryPending = false;
+    } catch (err) {
+      d.recoveryPending = true;
+      throw err;
+    }
+  });
+  d.annotationSave = job;
+  try { await job; } finally { if (d.annotationSave === job) d.annotationSave = null; }
 }
 function showSelbar(range) {
   const bar = $("#selbar");
@@ -347,13 +420,19 @@ function onPdfSelect() {
   showSelbar(range);
 }
 async function addAnnotation(color, kind) {
-  if (!pendingSelection) return;
+  if (!pendingSelection || !active || !active.annotationsLoaded) return;
+  const d = active;
   const a = Object.assign({ id: "a-" + Date.now() + "-" + Math.floor(Math.random() * 10000), color, kind, note: "", created: Math.floor(Date.now() / 1000) }, pendingSelection);
-  active.annotations = [...(active.annotations || []), a];
-  try { await saveAnnotations(); $("#statusSave").textContent = ""; }
-  catch (err) { $("#statusSave").textContent = t("ui.notes.save-failed", ""); }
+  d.annotations = [...(d.annotations || []), a];
   window.getSelection().removeAllRanges();
-  hideSelbar(); paintAnnotations(); renderSide();
+  hideSelbar(); paintAnnotations();
+  $("#statusSave").textContent = t("ui.notes.save-pending");
+  try { await saveAnnotations(d); }
+  catch (err) { /* document recovery flag is retained by saveAnnotations */ }
+  if (active === d) {
+    $("#statusSave").textContent = d.annotationSave ? t("ui.notes.save-pending") : d.recoveryPending ? t("ui.notes.save-failed", "") : "";
+    renderSide();
+  }
 }
 // ---- pending page edits (preview bytes; source untouched until save-as) --
 function renderPendingBar() {
@@ -368,69 +447,90 @@ function renderPendingBar() {
     $("#editUndo").disabled = !(active.undo || []).length;
   }
 }
-async function scratchPath() {
-  const r = await post("/api/host/scratch", { data: bytesToB64(active.bytes) });
-  return r.json && r.json.path;
+async function scratchPath(bytes) {
+  const r = await post("/api/host/scratch", { data: bytesToB64(bytes) });
+  if (r.status < 200 || r.status >= 300 || !r.json || !r.json.path)
+    throw new Error(t("ui.pages.edit-failed"));
+  return r.json.path;
+}
+async function writeEditedBytes(dest, data) {
+  const r = await post("/api/host/write", { path: dest, data });
+  if (r.status < 200 || r.status >= 300)
+    throw new Error(t("ui.pages.edit-failed"));
 }
 async function applyEdit(kind) {
-  if (!active || active.kind !== "pdf") return;
-  const old = active.bytes;
+  if (!active || active.kind !== "pdf" || active.editBusy) return;
+  const d = active, old = d.bytes, page = d.page;
+  d.editBusy = true;
+  try {
   let next = null;
-  const p = await scratchPath();
-  if (kind === "rotate") next = await rpc("edit-rotate-pages", { path: p, pages: [active.page], delta: 90 });
-  else if (kind === "delete") { if (active.pageCount <= 1) return announce(t("ui.pages.edit-failed")); next = await rpc("edit-delete-pages", { path: p, pages: [active.page] }); }
-  else if (kind === "blank") next = await rpc("edit-insert-blank-after", { path: p, page: active.page });
+  const p = await scratchPath(old);
+  if (kind === "rotate") next = await rpc("edit-rotate-pages", { path: p, pages: [page], delta: 90 });
+  else if (kind === "delete") { if (d.pageCount <= 1) return announce(t("ui.pages.edit-failed")); next = await rpc("edit-delete-pages", { path: p, pages: [page] }); }
+  else if (kind === "blank") next = await rpc("edit-insert-blank-after", { path: p, page: page });
   else if (kind === "append") {
     const r = await post("/api/dialog/open", { title: t("ui.pages.merge"), filters: [[t("ui.filter.pdf"), "*.pdf"]] });
     const other = r.json && r.json.path; if (!other) return;
     next = await rpc("edit-append-doc", { path: p, otherPath: other });
   } else if (kind === "extract") {
-    const bytes = await rpc("edit-extract-pages", { path: p, pages: [active.page] });
-    return exportBytes(bytes, "extract.pdf");
+    const bytes = await rpc("edit-extract-pages", { path: p, pages: [page] });
+    return await exportBytes(bytes, "extract.pdf");
   } else if (kind === "bake") {
-    next = await rpc("edit-bake-text", { path: p, watermarkText: active.title, watermarkSize: 24, watermarkOpacityMilli: 300, boxes: [] });
+    next = await rpc("edit-bake-text", { path: p, watermarkText: d.title, watermarkSize: 24, watermarkOpacityMilli: 300, boxes: [] });
   }
-  if (!next) return;
-  active.undo = [...(active.undo || []), old];
-  active.bytes = b64ToBytes(next);
-  active.pdf = null; active.dirty = true;
-  active.page = 1;
-  await renderReader();
+  if (!next || !docs.includes(d) || d.bytes !== old) return;
+  d.undo = [...(d.undo || []), old];
+  d.bytes = b64ToBytes(next);
+  d.pdf = null; d.dirty = true;
+  d.page = 1;
+  if (active === d) await renderReader();
+  } catch (err) { announce(t("ui.pages.edit-failed")); }
+  finally { d.editBusy = false; }
 }
 async function exportBytes(b64, name) {
   const r = await post("/api/dialog/save", { defaultName: name });
   const dest = r.json && r.json.path; if (!dest) return;
-  await post("/api/host/write", { path: dest, data: b64 });
+  await writeEditedBytes(dest, b64);
   announce(t("ui.settings.saved"));
 }
 async function undoEdit() {
-  if (!active.undo || !active.undo.length) return;
+  if (!active || active.editBusy || !active.undo || !active.undo.length) return;
   active.bytes = active.undo.pop();
   active.pdf = null; active.dirty = active.undo.length > 0; active.page = 1;
   await renderReader();
 }
 async function discardEdit() {
+  if (!active || active.editBusy) return;
   active.bytes = active.originalBytes; active.undo = []; active.pdf = null; active.dirty = false; active.page = 1;
   await renderReader();
 }
 async function saveEdit() {
-  const r = await post("/api/dialog/save", { defaultName: fileName(active.path) });
-  const dest = r.json && r.json.path; if (!dest) return;
-  await post("/api/host/write", { path: dest, data: bytesToB64(active.bytes) });
-  active.dirty = false; active.undo = [];
-  renderPendingBar(); announce(t("ui.settings.saved"));
+  if (!active || active.kind !== "pdf" || active.editBusy) return;
+  const d = active, bytes = d.bytes;
+  d.editBusy = true;
+  try {
+    const r = await post("/api/dialog/save", { defaultName: fileName(d.path) });
+    const dest = r.json && r.json.path; if (!dest) return;
+    await writeEditedBytes(dest, bytesToB64(bytes));
+    if (d.bytes === bytes) { d.dirty = false; d.undo = []; }
+    if (active === d) renderPendingBar();
+    announce(t("ui.settings.saved"));
+  } catch (err) { announce(t("ui.pages.edit-failed")); }
+  finally { d.editBusy = false; }
 }
 async function gotoChapter(n) {
   if (!active || active.kind !== "epub") return;
   active.chapter = Math.min(Math.max(1, n), active.view.chapters);
-  await rpc("update-recents", { path: active.path, page: active.chapter, scrollRatioScaled: 0 });
-  await renderReader();
+  const d = active, target = d.chapter;
+  const rendering = renderReader();
+  await Promise.all([rendering, rpc("update-recents", { path: d.path, page: target, scrollRatioScaled: 0 })]);
 }
 async function gotoPage(n) {
   if (!active || active.kind !== "pdf") return;
   active.page = Math.min(Math.max(1, n), active.pageCount || 1);
-  await rpc("update-recents", { path: active.path, page: active.page, scrollRatioScaled: 0 });
-  await renderReader();
+  const d = active, target = d.page;
+  const rendering = renderReader();
+  await Promise.all([rendering, rpc("update-recents", { path: d.path, page: target, scrollRatioScaled: 0 })]);
 }
 
 // ---- sidebar (toc / notes tabs) -----------------------------------------
@@ -469,20 +569,23 @@ function renderSide() {
   }
 }
 async function renderNotes(list) {
+  const d = active;
+  const current = () => active === d && sideTab !== "toc";
   list.innerHTML = '<div class="empty"></div>';
   try {
-    if (active.kind === "pdf" && active.annotations) {
+    if (d.annotationsLoaded) {
       // cached in-session doc (includes unsaved edits); refresh recovery flag
       const sidecar = !!(settings && settings.annotationSidecar);
-      const pend = await rpc("annotation-recovery-pending", { pdfPath: active.path, sidecar });
-      active.recoveryPending = !!pend;
+      const pend = await rpc("annotation-recovery-pending", { pdfPath: d.path, sidecar });
+      if (pend) d.recoveryPending = true;
     } else {
-      await loadAnnotations();
+      await loadAnnotations(d);
     }
-    $("#sideFoot").textContent = active.recoveryPending ? t("ui.notes.recovery-pending") : "";
-    const items = active.annotations || [];
+    if (!current()) return;
+    $("#sideFoot").textContent = d.recoveryPending ? t("ui.notes.recovery-pending") : "";
+    const items = d.annotations || [];
     list.innerHTML = "";
-    if (!items.length) { list.innerHTML = '<div class="empty"></div>'; $(".empty", list).textContent = t("ui.notes.empty"); return; }
+    if (!items.length) { list.innerHTML = '<div class="empty"></div>'; $(".empty", list).textContent = t("ui.notes.empty"); }
     items.forEach(a => {
       const row = document.createElement("div");
       row.className = "arow";
@@ -494,13 +597,21 @@ async function renderNotes(list) {
       $(".anote", row).textContent = a.note || "";
       list.appendChild(row);
     });
-    if (active.recoveryPending) {
+    if (d.recoveryPending) {
       const retry = document.createElement("button");
       retry.className = "btn"; retry.textContent = t("ui.notes.retry-save");
-      retry.addEventListener("click", async () => { await saveAnnotations(); renderSide(); });
+      retry.addEventListener("click", async () => {
+        try { await saveAnnotations(d); } catch (_) { /* keep retry available */ }
+        if (current()) {
+          $("#statusSave").textContent = d.annotationSave ? t("ui.notes.save-pending") : d.recoveryPending ? t("ui.notes.recovery-pending") : "";
+          renderSide();
+        }
+      });
       list.appendChild(retry);
     }
   } catch (err) {
+    if (!current()) return;
+    list.innerHTML = '<div class="empty"></div>';
     $(".empty", list).textContent = t("ui.notes.empty");
     $("#sideFoot").textContent = "";
   }
@@ -518,6 +629,18 @@ async function setFont(delta) {
 }
 
 // ---- boot ----------------------------------------------------------------
+// E2E pages report their own uncaught errors: a stage that dies must show
+// up in the report as failed, never as a silent "waiting" hang.
+if (e2e) {
+  const reportError = err => {
+    const msg = (err && (err.reason && err.reason.message || err.message)) || String(err);
+    post("/api/host/e2e_report", { payload: { phase: "done", ok: false, stepCount: 0, steps: {},
+      error: msg } }).catch(() => {});
+  };
+  window.addEventListener("error", ev => reportError(ev));
+  window.addEventListener("unhandledrejection", ev => reportError(ev));
+}
+
 async function boot() {
   const i18n = await getJson("/api/host/i18n");
   if (i18n.json) I18N = i18n.json;
@@ -527,15 +650,21 @@ async function boot() {
   fontPermille = (settings && settings.readingFontScalePermille) || 1000;
   $("#readTheme").value = readTheme;
   applyI18n(); applyTheme(); renderLibrary();
-  wire(); wireS4(); wireDrop();
+  wire(); wireS4(); wireDrop(); wireAgent();
+  try { agentSnap = await rpc("agent-state"); renderAgentChrome(); } catch (_) {}
   if (e2e) {
     const gate = await post("/api/host/e2e", {});
     if (gate.json && gate.json.enabled) {
-      if (params.get("stage") === "pdf") runPdfStage();
-      else if (params.get("stage") === "s4") runS4Stage();
-      else if (params.get("stage") === "s5") runS5Stage();
-      else if (params.get("stage") === "drop") runDropStage();
-      else runJourney();
+      const stages = {
+        pdf: runPdfStage, s4: runS4Stage, s5: runS5Stage,
+        drop: runDropStage, agent: runAgentStage };
+      const runStage = stages[params.get("stage")] || runJourney;
+      runStage().catch(err => {
+        // last-resort report: a stage that dies outside its own step
+        // handling must still reach the verdict, never hang as "waiting"
+        post("/api/host/e2e_report", { payload: { phase: "done", ok: false,
+          stepCount: 0, steps: {}, error: err && err.message || String(err) } }).catch(() => {});
+      });
     }
   }
 }
@@ -543,7 +672,18 @@ function wire() {
   $("#openBtn").addEventListener("click", openViaDialog);
   $("#openCta").addEventListener("click", openViaDialog);
   $("#sidebarBtn").addEventListener("click", () => { sideVisible = !sideVisible; if (active) renderReader(); else $("#sidebar").hidden = !sideVisible; });
-  $("#themeBtn").addEventListener("click", () => { appTheme = appTheme === "dark" ? "light" : "dark"; localStorage.setItem("booklight-theme", appTheme); applyTheme(); });
+  $("#themeBtn").addEventListener("click", () => {
+    appThemePreference = appTheme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("booklight-theme", appThemePreference); } catch { /* retain session preference */ }
+    appTheme = resolveAppTheme();
+    applyTheme();
+  });
+  appThemeMedia.addEventListener("change", () => {
+    if (appThemePreference === null) {
+      appTheme = resolveAppTheme();
+      applyTheme();
+    }
+  });
   $("#langBtn").addEventListener("click", async () => {
     lang = lang === "zh" ? "en" : "zh";
     localStorage.setItem("booklight-lang", lang);
@@ -708,7 +848,7 @@ let sse = null;
 const pdfTextCache = new Map();
 
 function showOnly(view) {
-  ["library", "reader", "settings", "research"].forEach(v => { $("#view-" + v).hidden = v !== view; });
+  ["library", "reader", "settings", "research", "agent", "agent-doc"].forEach(v => { $("#view-" + v).hidden = v !== view; });
   $("#inspector").hidden = true;
   $("#aiBtn").hidden = view !== "reader";
   $("#sidebar").hidden = view !== "reader" || !sideVisible;
@@ -739,6 +879,11 @@ async function showSettings() {
   $("#setSuggest").innerHTML = "";
   $("#testMsg").hidden = true; $("#savedMsg").hidden = true;
   $("#statusText").textContent = t("ui.settings.privacy");
+  try {
+    agentSnap = await rpc("agent-state");
+    renderAgentSettings();
+    renderAgentChrome();
+  } catch (_) {}
 }
 
 function settingsUpdate() {
@@ -1062,6 +1207,574 @@ function wireS4() {
   $("#pvContinue").addEventListener("click", () => aiContinue().catch(e => { announce(e.message); finishStream(); }));
 }
 
+// ---- agent tasks (prototype agent.html; session-scoped demo engine) -------
+// All state lives behind the typed agent-* RPCs (racket/booklight/agent.rkt);
+// this layer renders snapshots and forwards user intent only. The corpus is
+// the two authored sample documents, so nothing here touches real files.
+
+let agentSnap = null;        // last AgentSnapshot (camelCase DTO)
+let agentTimer = null;
+let agentForm = { objective: "", keywords: "测量 条件", docs: ["lab-a", "lab-b"] };
+let agentStartAfterGrant = false;
+let agentDoc = null;         // {documentId, page} for the source view
+
+const AGENT_STATUS_KEY = s => "ui.agent.status." + (s || "idle");
+function download(name, text, type) {
+  const u = URL.createObjectURL(new Blob([text], { type: type || "application/json" }));
+  const a = document.createElement("a"); a.href = u; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+}
+function stopAgentPoll() { if (agentTimer) { clearInterval(agentTimer); agentTimer = null; } }
+function startAgentPoll() {
+  stopAgentPoll();
+  agentTimer = setInterval(async () => {
+    try { agentSnap = await rpc("agent-state"); renderAgent(); } catch (_) {}
+  }, 300);
+}
+async function agentAct(name, args) {
+  const snap = await rpc(name, args || {});
+  agentSnap = snap;
+  renderAgent();
+  return snap;
+}
+function agentGrantSummary() {
+  const g = agentSnap && agentSnap.grant;
+  if (!agentSnap || !agentSnap.connected)
+    return t("ui.agent.grant.summary.disconnected");
+  const ops = [g.read ? t("ui.agent.grant.op.read") : "",
+               g.annotate ? t("ui.agent.grant.op.annotate") : "",
+               g.edit ? t("ui.agent.grant.op.edit") : ""].filter(Boolean).join(" / ");
+  return t("ui.agent.grant.summary", g.docs.length, ops);
+}
+function canAgentRead(docId) {
+  const g = agentSnap && agentSnap.grant;
+  return !!(agentSnap && agentSnap.connected && g.read && g.docs.indexOf(docId) >= 0);
+}
+
+function showAgent() {
+  showOnly("agent");
+  $("#docTitle").textContent = t("ui.agent.entry");
+  $("#docSub").textContent = "";
+  $("#statusText").textContent = agentGrantSummary();
+  $("#statusSave").textContent = "";
+  return refreshAgentState();
+}
+async function refreshAgentState() {
+  agentSnap = await rpc("agent-state");
+  renderAgent();
+  if (agentSnap.task && agentSnap.task.status === "running") startAgentPoll();
+  else stopAgentPoll();
+}
+
+function renderAgentChrome() {
+  // titlebar entry carries the live task status (prototype taskBanner)
+  const task = agentSnap && agentSnap.task;
+  $("#agentBtn").textContent = task
+    ? t("ui.agent.entry.status", t(AGENT_STATUS_KEY(task.status)))
+    : t("ui.agent.entry");
+  $("#statusText").textContent = agentGrantSummary();
+}
+
+function agentDocById(id) {
+  return (agentSnap.docs || []).find(d => d.id === id) || null;
+}
+function agentLayoutOf(docId, page) {
+  const key = docId + ":" + page;
+  const l = (agentSnap.layouts || []).find(x => x.key === key);
+  return l ? l.value : "portrait";
+}
+
+function renderAgent() {
+  if (!agentSnap) return;
+  renderAgentChrome();
+  const task = agentSnap.task;
+  const intro = $("#agentIntro"), tv = $("#agentTaskView");
+  if (!task) {
+    intro.hidden = false; tv.hidden = true;
+    renderAgentIntro();
+    return;
+  }
+  intro.hidden = true; tv.hidden = false;
+  renderAgentTask();
+}
+
+function renderAgentIntro() {
+  $("#agentObjective").value = agentForm.objective;
+  $("#agentKeywords").value = agentForm.keywords;
+  const wrap = $("#agentTaskDocs"); wrap.innerHTML = "";
+  agentSnap.docs.forEach(d => {
+    const label = document.createElement("label");
+    label.className = "agent-scope-row";
+    const can = canAgentRead(d.id);
+    label.innerHTML = '<input type="checkbox" value="' + esc(d.id) + '"' +
+      (agentForm.docs.indexOf(d.id) >= 0 ? " checked" : "") + '>' +
+      '<span><span>' + esc(d.name) + '</span><small class="muted">' +
+      esc(t("ui.agent.task.doc-meta", d.pages, can ? t("ui.agent.task.can-read") : t("ui.agent.task.not-authorized"))) +
+      '</small></span>';
+    wrap.appendChild(label);
+  });
+  $("#agentStartBtn").textContent = agentSnap.connected
+    ? t("ui.agent.task.start") : t("ui.agent.task.connect-start");
+  $("#agentConnDot").className = "dot" + (agentSnap.connected ? " on" : "");
+  $("#agentConnText").textContent = agentGrantSummary();
+}
+
+function renderAgentSteps(task) {
+  const ol = $("#agentSteps"); ol.innerHTML = "";
+  const names = [t("ui.agent.step.0"), t("ui.agent.step.1"), t("ui.agent.step.2"), t("ui.agent.step.3")];
+  names.forEach((name, i) => {
+    const li = document.createElement("li");
+    const phase = task.phase;
+    const cls = phase > i ? "done" : phase === i ? "current" : "";
+    if (cls) li.className = cls;
+    const num = phase > i ? "✓" : String(i + 1);
+    const state = phase > i ? t("ui.agent.step.done")
+      : (phase === i && task.status === "running") ? t("ui.agent.step.current") : t("ui.agent.step.todo");
+    li.innerHTML = '<span class="step-number">' + num + '</span><span class="step-name"></span><small class="step-state"></small>';
+    $(".step-name", li).textContent = name;
+    $(".step-state", li).textContent = state;
+    ol.appendChild(li);
+  });
+}
+
+function renderAgentTask() {
+  const task = agentSnap.task;
+  $("#agentTaskObjective").textContent = task.objective;
+  $("#agentTaskMeta").textContent = t("ui.agent.taskbar.meta",
+    task.docs.length, task.keywords, t(AGENT_STATUS_KEY(task.status)));
+  renderAgentSteps(task);
+  $("#agentProgress").hidden = task.status !== "running";
+  renderAgentActions(task);
+  renderAgentNotice(task);
+  renderAgentEvidence();
+  renderAgentProposals();
+}
+
+function renderAgentActions(task) {
+  const box = $("#agentTaskActions"); box.innerHTML = "";
+  const mk = (label, cls, fn) => {
+    const b = document.createElement("button");
+    b.className = "btn " + cls; b.textContent = label;
+    b.addEventListener("click", fn); box.appendChild(b); return b;
+  };
+  if (task.status === "running") mk(t("ui.agent.stop"), "", () => agentAct("agent-stop").then(() => announce(t("ui.agent.toast.task-stopped"))).catch(e => announce(e.message)));
+  if (task.status === "running" || task.status === "review")
+    mk(t("ui.agent.takeover"), "", () => agentAct("agent-takeover").then(() => announce(t("ui.agent.toast.taken-over"))).catch(e => announce(e.message)));
+  if (["failed", "cancelled", "paused"].indexOf(task.status) >= 0)
+    mk(agentSnap.connected ? t("ui.agent.resume") : t("ui.agent.reauthorize"), "primary", () => agentResumeClicked());
+  mk(t("ui.agent.new-task"), "", agentNewTaskClicked);
+}
+
+function agentResumeClicked() {
+  const task = agentSnap.task;
+  if (!agentSnap.connected || !task.docs.every(canAgentRead)) {
+    if (!agentSnap.connected) { announce(t("ui.agent.toast.resume-needs-grant")); openAgentGrantDialog(); }
+    else announce(t("ui.agent.toast.resume-needs-grant"));
+    return;
+  }
+  agentAct("agent-resume").then(() => { startAgentPoll(); }).catch(e => announce(e.message));
+}
+
+function agentNewTaskClicked() {
+  const running = agentSnap.task && agentSnap.task.status === "running";
+  agentConfirm(running ? t("ui.agent.new.title.running") : t("ui.agent.new.title"),
+               running ? t("ui.agent.new.body.running") : t("ui.agent.new.body"),
+               [running ? t("ui.agent.new.confirm.running") : t("ui.agent.new.confirm")],
+               () => { agentAct("agent-new-task"); });
+}
+
+function renderAgentNotice(task) {
+  const bar = $("#agentNotice"), txt = $("#agentNoticeText"), go = $("#agentNoticeGo");
+  go.innerHTML = "";
+  let body = "";
+  if (task.status === "failed") {
+    body = t("ui.agent.notice.failed", task.error || "");
+    const b = document.createElement("button");
+    b.className = "btn"; b.textContent = t("ui.agent.settings.adjust");
+    b.addEventListener("click", openAgentGrantDialog);
+    go.appendChild(b);
+  } else if (task.status === "paused") body = t("ui.agent.notice.paused");
+  else if (task.status === "cancelled") body = t("ui.agent.notice.cancelled");
+  bar.hidden = !body;
+  txt.textContent = body;
+}
+
+function renderAgentEvidence() {
+  const list = $("#agentEvidenceList"); list.innerHTML = "";
+  const ev = agentSnap.evidence || [];
+  $("#agentEvidenceCount").textContent = String(ev.length);
+  const task = agentSnap.task;
+  if (!ev.length && task.status === "running") {
+    list.innerHTML = '<div class="agent-empty"></div>';
+    $(".agent-empty", list).textContent = t("ui.agent.evidence.searching");
+    return;
+  }
+  if (!ev.length) {
+    const box = document.createElement("div"); box.className = "agent-empty";
+    box.innerHTML = '<div class="et"></div><div class="eb"></div>';
+    $(".et", box).textContent = t("ui.agent.evidence.empty-title");
+    $(".eb", box).textContent = t("ui.agent.evidence.empty-body");
+    const b = document.createElement("button");
+    b.className = "btn"; b.textContent = t("ui.agent.new-task");
+    b.addEventListener("click", agentNewTaskClicked);
+    box.appendChild(b);
+    list.appendChild(box);
+    return;
+  }
+  ev.forEach(e => {
+    const d = agentDocById(e.documentId);
+    const card = document.createElement("article");
+    card.className = "agent-evidence";
+    card.innerHTML = '<div class="row"><span class="tiny muted loc"></span><span class="sp"></span><span class="agent-label"></span></div>' +
+      '<p class="quote"></p>' +
+      '<div class="acts"></div>' +
+      '<details><summary></summary><p class="anchor-meta"></p><p class="anchor-src" data-i18n="ui.agent.evidence.anchor.source"></p></details>';
+    $(".loc", card).textContent = (d ? d.name : e.documentId) + " · " + t("ui.notes.page", e.anchor.pageIndex + 1);
+    $(".agent-label", card).textContent = t("ui.agent.evidence.source-label");
+    $(".quote", card).textContent = e.anchor.quote;
+    $("summary", card).textContent = t("ui.agent.evidence.anchor-title");
+    $(".anchor-meta", card).textContent = t("ui.agent.evidence.anchor.meta",
+      e.anchor.revision, e.anchor.pageIndex + 1, "[" + e.anchor.rectMilli.join(", ") + "]");
+    $(".anchor-src", card).textContent = t("ui.agent.evidence.anchor.source");
+    const acts = $(".acts", card);
+    const mkAct = (label, fn) => {
+      const b = document.createElement("button");
+      b.className = "btn"; b.textContent = label; b.addEventListener("click", fn);
+      acts.appendChild(b);
+    };
+    mkAct(t("ui.agent.evidence.check-source"), () => showAgentDoc(e.documentId, e.anchor.pageIndex + 1));
+    mkAct(t("ui.agent.evidence.copy-cite"), () => {
+      const cite = "「" + e.anchor.quote + "」\n——《" + (d ? d.name : e.documentId) + "》" +
+        t("ui.notes.page", e.anchor.pageIndex + 1) + " · " + t("ui.agent.evidence.anchor.source");
+      if (navigator.clipboard) navigator.clipboard.writeText(cite).then(() => announce(t("ui.card.copied")));
+    });
+    mkAct(t("ui.agent.evidence.propose-layout"), () => agentProposeLayout(e));
+    list.appendChild(card);
+  });
+  const audit = document.createElement("details");
+  audit.className = "agent-audit";
+  const entries = (agentSnap.audit || []).filter(a => !agentSnap.task || a.taskId === agentSnap.task.id);
+  audit.innerHTML = '<summary></summary><ol></ol>';
+  $("summary", audit).textContent = t("ui.agent.audit.summary", entries.length);
+  const ol = $("ol", audit);
+  entries.forEach(a => {
+    const li = document.createElement("li");
+    const time = new Date(a.atMs);
+    li.textContent = time.toLocaleTimeString() + " · " + (a.message || a.action);
+    ol.appendChild(li);
+  });
+  list.appendChild(audit);
+}
+
+function agentProposeLayout(e) {
+  const dup = (agentSnap.proposals || []).some(p =>
+    p.type === "layout" && p.status === "pending" &&
+    p.documentId === e.documentId && p.anchor.pageIndex === e.anchor.pageIndex);
+  if (dup) { announce(t("ui.agent.toast.duplicate-layout")); return; }
+  agentAct("agent-propose-layout", { evidenceId: e.id })
+    .then(() => announce(t("ui.agent.toast.layout-proposed")))
+    .catch(err => announce(err.message));
+}
+
+function renderAgentProposals() {
+  const list = $("#agentProposalList"); list.innerHTML = "";
+  const ps = agentSnap.proposals || [];
+  const pending = ps.filter(p => p.status === "pending");
+  const chosen = pending.filter(p => p.selected);
+  $("#agentPendingCount").textContent = String(pending.length);
+  $("#agentApplyNote").textContent = t("ui.agent.apply-note", chosen.length);
+  $("#agentApplyBtn").disabled = !chosen.length || agentSnap.task.status === "running";
+  $("#agentRejectSelBtn").disabled = !chosen.length || agentSnap.task.status === "running";
+  $("#agentUndoBtn").hidden = !(agentSnap.transactions || []).length;
+  $("#agentUndoBtn").textContent = t("ui.agent.undo-last");
+  if (!ps.length) {
+    list.innerHTML = '<div class="agent-empty"></div>';
+    $(".agent-empty", list).textContent = t("ui.agent.proposals.empty");
+    return;
+  }
+  ps.forEach(p => {
+    const d = agentDocById(p.documentId);
+    const card = document.createElement("article");
+    card.className = "agent-proposal " + p.status;
+    card.innerHTML = '<div class="row"><label class="row grow"></label><span class="status"></span></div>' +
+      '<div class="tiny muted meta"></div>';
+    const grow = $(".grow", card);
+    grow.innerHTML = '<input type="checkbox">' +
+      '<span><span class="ptype"></span></span>';
+    const cb = $("input", grow);
+    cb.checked = !!(p.selected && p.status === "pending");
+    cb.disabled = p.status !== "pending";
+    cb.addEventListener("change", () =>
+      agentAct("agent-update-proposal", { id: p.id, note: p.note, selected: cb.checked }));
+    $(".ptype", card).textContent = p.type === "annotation"
+      ? t("ui.agent.proposal.type.annotation") : t("ui.agent.proposal.type.layout");
+    $(".status", card).textContent = t("ui.agent.proposal.status." + p.status);
+    $(".status", card).className = "status " + p.status;
+    $(".meta", card).textContent = t("ui.agent.proposal.meta",
+      d ? d.name : p.documentId, p.anchor.pageIndex + 1, p.baseRevision);
+    if (p.type === "annotation") {
+      const quote = document.createElement("p");
+      quote.className = "quote"; quote.textContent = p.anchor.quote;
+      card.appendChild(quote);
+      const lab = document.createElement("label");
+      lab.className = "tiny muted"; lab.textContent = t("ui.agent.proposal.note-label");
+      const ta = document.createElement("textarea");
+      ta.rows = 2; ta.value = p.note; ta.disabled = p.status !== "pending";
+      ta.addEventListener("input", () => {
+        p.note = ta.value;
+        clearTimeout(ta._t);
+        ta._t = setTimeout(() =>
+          agentAct("agent-update-proposal", { id: p.id, note: ta.value, selected: cb.checked }), 250);
+      });
+      card.appendChild(lab); card.appendChild(ta);
+    } else {
+      const dir = document.createElement("p");
+      dir.className = "tiny muted";
+      dir.textContent = t("ui.agent.proposal.before-after",
+        p.before === "landscape" ? t("ui.agent.doc.layout-landscape") : t("ui.agent.doc.layout-portrait"),
+        p.after === "landscape" ? t("ui.agent.doc.layout-landscape") : t("ui.agent.doc.layout-portrait"));
+      const note = document.createElement("p");
+      note.className = "tiny muted";
+      note.textContent = t("ui.agent.proposal.layout-note");
+      card.appendChild(dir); card.appendChild(note);
+    }
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const view = document.createElement("button");
+    view.className = "btn"; view.textContent = t("ui.agent.proposal.check-source");
+    view.addEventListener("click", () => showAgentDoc(p.documentId, p.anchor.pageIndex + 1));
+    acts.appendChild(view);
+    if (p.status === "pending") {
+      const rej = document.createElement("button");
+      rej.className = "btn danger"; rej.textContent = t("ui.agent.proposal.reject");
+      rej.addEventListener("click", () => agentAct("agent-reject-proposal", { id: p.id }));
+      acts.appendChild(rej);
+    }
+    card.appendChild(acts);
+    list.appendChild(card);
+  });
+}
+
+// ---- grant dialog ----------------------------------------------------------
+function openAgentGrantDialog() {
+  const g = (agentSnap && agentSnap.connected) ? agentSnap.grant : { docs: agentForm.docs.slice(), read: true, annotate: false, edit: false };
+  $("#agentGrantTitle").textContent = (agentSnap && agentSnap.connected)
+    ? t("ui.agent.grant.title.adjust") : t("ui.agent.grant.title.connect");
+  const docs = $("#agentGrantDocs"); docs.innerHTML = "";
+  agentSnap.docs.forEach(d => {
+    const label = document.createElement("label");
+    label.className = "agent-grant-row";
+    label.innerHTML = '<input type="checkbox" value="' + esc(d.id) + '"' +
+      (g.docs.indexOf(d.id) >= 0 ? " checked" : "") + '>' +
+      '<span><span>' + esc(d.name) + '</span><small class="muted" data-i18n="ui.agent.grant.doc-sub"></small></span>';
+    docs.appendChild(label);
+  });
+  $("#grantRead").checked = g.read;
+  $("#grantAnnotate").checked = g.annotate;
+  $("#grantEdit").checked = g.edit;
+  $("#agentGrantError").hidden = true;
+  applyI18n();
+  $("#agentGrantDialog").showModal();
+}
+
+async function submitAgentGrant() {
+  const docs = $$("#agentGrantDocs input").filter(x => x.checked).map(x => x.value);
+  if (!docs.length) { $("#agentGrantError").hidden = false; return; }
+  const grant = { docs, read: $("#grantRead").checked, annotate: $("#grantAnnotate").checked, edit: $("#grantEdit").checked };
+  try {
+    await agentAct("agent-connect", { grant });
+    $("#agentGrantDialog").close();
+    announce(t("ui.agent.toast.grant-updated"));
+    if (agentStartAfterGrant) { agentStartAfterGrant = false; startAgentTask(); }
+  } catch (err) { $("#agentGrantError").hidden = false; $("#agentGrantError").textContent = err.message; }
+}
+
+// ---- task form -------------------------------------------------------------
+function startAgentTask() {
+  agentForm.objective = $("#agentObjective").value.trim();
+  agentForm.keywords = $("#agentKeywords").value.trim();
+  agentForm.docs = $$("#agentTaskDocs input").filter(x => x.checked).map(x => x.value);
+  $("#agentFormError").hidden = true;
+  if (!agentForm.objective || !agentForm.keywords || !agentForm.docs.length) {
+    $("#agentFormError").textContent = t("ui.agent.task.form-error");
+    $("#agentFormError").hidden = false;
+    return;
+  }
+  if (!agentSnap.connected || !agentForm.docs.every(canAgentRead)) {
+    agentStartAfterGrant = true;
+    openAgentGrantDialog();
+    return;
+  }
+  agentAct("agent-start", { objective: agentForm.objective, keywords: agentForm.keywords, docs: agentForm.docs })
+    .then(() => { startAgentPoll(); })
+    .catch(err => { $("#agentFormError").textContent = err.message; $("#agentFormError").hidden = false; });
+}
+
+// ---- apply / undo ----------------------------------------------------------
+async function agentApplyClicked() {
+  const ids = (agentSnap.proposals || [])
+    .filter(p => p.status === "pending" && p.selected).map(p => p.id);
+  if (!ids.length) return;
+  let plan;
+  try { plan = await rpc("agent-apply-preview", { ids }); }
+  catch (err) { announce(err.message); return; }
+  if (plan.blocked) {
+    $("#agentBlockedBody").textContent = t("ui.agent.blocked.body", plan.blocked);
+    $("#agentBlockedDialog").showModal();
+    return;
+  }
+  $("#agentApplyTitle").textContent = t("ui.agent.apply.title");
+  $("#agentApplySummary").textContent = t("ui.agent.apply.summary",
+    plan.annotationCount, plan.layoutCount, plan.documents.length);
+  const ul = $("#agentApplyDocs"); ul.innerHTML = "";
+  plan.documents.forEach((name, i) => {
+    const li = document.createElement("li");
+    li.textContent = t("ui.agent.apply.docs-line", name, plan.revisions[i]);
+    ul.appendChild(li);
+  });
+  $("#agentApplyScopeNote").textContent = plan.oneTime
+    ? t("ui.agent.apply.one-time") : t("ui.agent.apply.in-scope");
+  const ok = $("#agentApplyOk");
+  ok.textContent = plan.oneTime ? t("ui.agent.apply.one-time-apply") : t("ui.agent.apply.apply");
+  ok.onclick = () => {
+    $("#agentApplyDialog").close();
+    agentAct("agent-apply", { ids, oneTime: plan.oneTime, grantVersion: plan.grantVersion })
+      .then(() => announce(t("ui.agent.toast.applied")))
+      .catch(err => announce(err.message));
+  };
+  $("#agentApplyDialog").showModal();
+}
+
+function agentConfirm(title, body, labels, onOk) {
+  $("#agentConfirmTitle").textContent = title;
+  $("#agentConfirmBody").textContent = body;
+  const box = $("#agentConfirmActions"); box.innerHTML = "";
+  const cancel = document.createElement("button");
+  cancel.className = "btn"; cancel.textContent = t("ui.password.cancel");
+  cancel.addEventListener("click", () => $("#agentConfirmDialog").close());
+  box.appendChild(cancel);
+  labels.forEach((label, i) => {
+    const b = document.createElement("button");
+    b.className = "btn" + (i === labels.length - 1 ? " primary" : "");
+    b.textContent = label;
+    b.addEventListener("click", () => { $("#agentConfirmDialog").close(); onOk(b); });
+    box.appendChild(b);
+  });
+  $("#agentConfirmDialog").showModal();
+}
+
+// ---- evidence source view (sample PDF-layout sheet) ------------------------
+function showAgentDoc(documentId, page) {
+  agentDoc = { documentId, page };
+  const d = agentDocById(documentId);
+  if (!d) return;
+  const block = d.blocks.find(b => b.page === page);
+  const notes = (agentSnap.notes || []).filter(n => n.documentId === documentId && n.page === page);
+  const landscape = agentLayoutOf(documentId, page) === "landscape";
+  showOnly("agent-doc");
+  $("#docTitle").textContent = d.name;
+  $("#docSub").textContent = t("ui.agent.doc.docsub", d.revision, page, d.pages);
+  const prose = $("#agentDocProse");
+  prose.innerHTML = "";
+  const sheet = document.createElement("article");
+  sheet.className = "agent-sheet-inner" + (landscape ? " landscape" : "");
+  sheet.innerHTML = '<div class="sheet-head"></div><h2></h2>' +
+    '<p data-i18n="ui.agent.doc.sheet-intro"></p>' +
+    '<div class="located"><span class="agent-label"></span><p class="quote"></p></div>' +
+    '<p class="tiny muted" data-i18n="ui.agent.doc.sheet-note"></p>';
+  $(".sheet-head", sheet).textContent = "SAMPLE SHEET / " + d.id.toUpperCase();
+  $("h2", sheet).textContent = block ? block.title : d.name;
+  $(".located .agent-label", sheet).textContent = t("ui.agent.doc.located-label", page);
+  $(".located .quote", sheet).innerHTML = "";
+  const q = $(".located .quote", sheet);
+  if (notes.length) { const mk = document.createElement("mark"); mk.textContent = block ? block.text : ""; q.appendChild(mk); }
+  else q.textContent = block ? block.text : "";
+  prose.appendChild(sheet);
+  (notes || []).forEach(n => {
+    const pn = document.createElement("div");
+    pn.className = "page-note";
+    pn.innerHTML = '<span class="tiny muted"></span><p></p>';
+    $(".tiny", pn).textContent = t("ui.agent.proposal.status.applied") + " · Agent";
+    $("p", pn).textContent = n.note;
+    sheet.appendChild(pn);
+  });
+  const intro = document.createElement("p");
+  intro.className = "tiny muted"; intro.textContent = t("ui.agent.doc.sheet-note");
+  const folio = document.createElement("div");
+  folio.className = "folio";
+  folio.innerHTML = '<span></span><span class="folio-page"></span>';
+  $("span", folio).textContent = d.name + " · " + t("ui.agent.settings.local-label");
+  $(".folio-page", folio).textContent = String(page);
+  sheet.appendChild(folio);
+  $("#agentDocReader").className = "reader paper" + (landscape ? " landscape-sheet" : "");
+  $("#agentDocReader").scrollTop = 0;
+  $("#agentDocNotesBtn").textContent = t("ui.agent.doc.notes-btn", notes.length);
+}
+
+function showAgentDocNotes() {
+  if (!agentDoc) return;
+  const notes = (agentSnap.notes || []).filter(n =>
+    n.documentId === agentDoc.documentId && n.page === agentDoc.page);
+  const lines = notes.length
+    ? notes.map(n => n.note).join("\n")
+    : t("ui.agent.doc.notes-empty");
+  agentConfirm(t("ui.agent.doc.notes-title", notes.length), lines, [t("ui.password.cancel")], () => {});
+}
+
+// ---- settings integration --------------------------------------------------
+function renderAgentSettings() {
+  if (!agentSnap) return;
+  $("#agentGrantSummary").textContent = agentGrantSummary();
+  const rows = $("#agentDocRows"); rows.innerHTML = "";
+  agentSnap.docs.forEach(d => {
+    const row = document.createElement("div");
+    row.className = "grow";
+    row.innerHTML = '<span class="meta"><span class="nm"></span><small class="sub"></small></span><span class="sp"></span><span class="state"></span>';
+    $(".nm", row).textContent = d.name;
+    $(".sub", row).textContent = t("ui.agent.settings.doc-note", d.pages, d.revision);
+    const on = canAgentRead(d.id);
+    $(".state", row).textContent = on ? t("ui.agent.grant.state.authorized") : t("ui.agent.grant.state.unauthorized");
+    if (on) $(".state", row).className = "state on";
+    rows.appendChild(row);
+  });
+  $("#agentConnectBtn").textContent = agentSnap.connected
+    ? t("ui.agent.settings.adjust") : t("ui.agent.settings.connect");
+  $("#agentConnectBtn").classList.toggle("primary", !agentSnap.connected);
+  $("#agentRevokeBtn").hidden = !agentSnap.connected;
+}
+
+function wireAgent() {
+  $("#agentBtn").addEventListener("click", () => showAgent().catch(e => announce(e.message)));
+  $("#agentStartBtn").addEventListener("click", startAgentTask);
+  $("#agentViewGrantsBtn").addEventListener("click", openAgentGrantDialog);
+  $("#agentConnectBtn").addEventListener("click", openAgentGrantDialog);
+  $("#agentRevokeBtn").addEventListener("click", () =>
+    agentAct("agent-revoke").then(() => announce(t("ui.agent.toast.revoked"))).catch(e => announce(e.message)));
+  $("#agentOpenTaskBtn").addEventListener("click", () => showAgent().catch(e => announce(e.message)));
+  $("#agentGrantOk").addEventListener("click", () => submitAgentGrant().catch(e => announce(e.message)));
+  $("#agentGrantCancel").addEventListener("click", () => { $("#agentGrantDialog").close(); agentStartAfterGrant = false; });
+  $("#agentApplyBtn").addEventListener("click", () => agentApplyClicked());
+  $("#agentApplyBack").addEventListener("click", () => $("#agentApplyDialog").close());
+  $("#agentRejectSelBtn").addEventListener("click", () => agentAct("agent-reject-selected"));
+  $("#agentUndoBtn").addEventListener("click", () =>
+    agentConfirm(t("ui.agent.undo.title"), t("ui.agent.undo.body"), [t("ui.agent.undo.confirm")],
+      () => agentAct("agent-undo").then(() => announce(t("ui.agent.toast.undone"))).catch(e => announce(e.message))));
+  $("#agentExportBtn").addEventListener("click", async () => {
+    try {
+      const b64 = await rpc("agent-export-record");
+      download("booklight-agent-task.json", b64ToText(b64));
+      announce(t("ui.agent.toast.exported"));
+    } catch (err) { announce(err.message); }
+  });
+  $("#agentBlockedCancel").addEventListener("click", () => $("#agentBlockedDialog").close());
+  $("#agentBlockedRefresh").addEventListener("click", () => {
+    $("#agentBlockedDialog").close();
+    agentAct("agent-refresh-proposals").then(() => announce(t("backend.agent.refreshed"))).catch(e => announce(e.message));
+  });
+  $("#agentDocNotesBtn").addEventListener("click", showAgentDocNotes);
+  $("#agentDocBackBtn").addEventListener("click", () => { agentDoc = null; showAgent().catch(() => {}); });
+}
+
 // ---- S4 e2e journey steps (appended by runJourney) ------------------------
 async function runS4Steps(step) {
   await step("s4-settings-open", async () => {
@@ -1289,7 +2002,13 @@ async function runS5Stage() {
   });
   await step("scroll-feel", async () => {
     const r = $("#reader");
-    if (getComputedStyle(r).scrollBehavior !== "smooth") throw new Error("scroll-behavior");
+    // reduced motion disables the smooth-scroll feel by contract; the
+    // assertion branches on it instead of failing the journey
+    const wantSmooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (wantSmooth && getComputedStyle(r).scrollBehavior !== "smooth")
+      throw new Error("scroll-behavior");
+    if (!wantSmooth && getComputedStyle(r).scrollBehavior === "smooth")
+      throw new Error("reduced-motion not honored");
     const saved = $("#prose").innerHTML;
     for (let i = 0; i < 40; i++) {
       const p = document.createElement("p");
@@ -1336,6 +2055,100 @@ async function runS5Stage() {
       fontSize: getComputedStyle($("#prose p")).fontSize,
       lineHeight: getComputedStyle($("#prose p")).lineHeight,
       measure: getComputedStyle($("#prose")).maxWidth } } });
+}
+
+// Pixel-evidence stage for the agent task view: run the full journey —
+// grant, staged task, reviewed apply with undo, layout proposal, export —
+// and leave evidence + proposals on screen for the capture.
+async function runAgentStage() {
+  const steps = {};
+  // progressive reporting: each finished step lands in the report route, so
+  // a hang names the step it died on instead of leaving the stage "waiting"
+  const step = async (id, fn) => {
+    try { const detail = await fn(); steps[id] = { ok: true, detail: String(detail ?? "") }; }
+    catch (err) { steps[id] = { ok: false, detail: err.message }; }
+    await post("/api/host/e2e_report", { payload: { phase: "running", ok: false,
+      stepCount: Object.keys(steps).length, steps,
+      rpcLog: (window.__rpcLog || []).slice(-14) } });
+  };
+  await step("grant", async () => {
+    const snap = await agentAct("agent-connect", {
+      grant: { docs: ["lab-a", "lab-b"], read: true, annotate: true, edit: true } });
+    if (!snap.connected) throw new Error("not connected");
+    return snap.grantVersion;
+  });
+  await step("start", async () => {
+    const snap = await agentAct("agent-start", {
+      objective: "找出影响测量可比性的条件",
+      keywords: "测量 条件",
+      docs: ["lab-a", "lab-b"] });
+    if (!snap.task || snap.task.status !== "running") throw new Error("task not running");
+    startAgentPoll();
+    return snap.task.phase;
+  });
+  await step("review", async () => {
+    const deadline = performance.now() + 30000;
+    while (performance.now() < deadline) {
+      const snap = await rpc("agent-state");
+      agentSnap = snap; renderAgent();
+      if (["review", "completed", "no-results"].indexOf(snap.task.status) >= 0) break;
+      await new Promise(r => setTimeout(r, 150));
+    }
+    if (["review", "completed", "no-results"].indexOf(agentSnap.task.status) < 0)
+      throw new Error("task stuck at " + agentSnap.task.status);
+    const pending = (agentSnap.proposals || []).filter(p => p.status === "pending");
+    if (!pending.length) throw new Error("no proposals");
+    return pending.length;
+  });
+  await step("proposal-note", async () => {
+    const p = (agentSnap.proposals || []).find(x => x.status === "pending");
+    await agentAct("agent-update-proposal", { id: p.id, note: "核对过的笔记：两次测量需共同核对环境与采样设置。", selected: true });
+    return p.id;
+  });
+  await step("apply", async () => {
+    const ids = (agentSnap.proposals || []).filter(p => p.status === "pending").map(p => p.id);
+    const plan = await rpc("agent-apply-preview", { ids });
+    if (plan.blocked) throw new Error(plan.blocked);
+    const snap = await agentAct("agent-apply", { ids, oneTime: plan.oneTime, grantVersion: plan.grantVersion });
+    if (!(snap.notes || []).length) throw new Error("notes empty after apply");
+    return snap.notes.length;
+  });
+  await step("undo", async () => {
+    const snap = await agentAct("agent-undo");
+    if ((snap.notes || []).length) throw new Error("undo left notes");
+    return snap.transactions.length;
+  });
+  await step("layout", async () => {
+    const e = (agentSnap.evidence || [])[0];
+    const snap = await agentAct("agent-propose-layout", { evidenceId: e.id });
+    const lp = (snap.proposals || []).find(p => p.type === "layout" && p.status === "pending");
+    if (!lp) throw new Error("layout proposal missing");
+    const ids = [lp.id];
+    const plan = await rpc("agent-apply-preview", { ids });
+    if (plan.blocked) throw new Error(plan.blocked);
+    await agentAct("agent-apply", { ids, oneTime: plan.oneTime, grantVersion: plan.grantVersion });
+    return (agentSnap.layouts || []).length;
+  });
+  await step("export", async () => {
+    const b64 = await rpc("agent-export-record");
+    const record = JSON.parse(b64ToText(b64));
+    if (record.kind !== "booklight-local-agent-record-v1") throw new Error("record kind");
+    if (!record.limitations.length) throw new Error("limitations");
+    return b64.length;
+  });
+  // leave the reviewed task view on screen (evidence + applied layout state)
+  let renderError = "";
+  try { await showAgent(); }
+  catch (err) { renderError = "showAgent: " + err.message; }
+  const ok = !renderError && Object.values(steps).every(s => s.ok);
+  if (renderError) steps["final-render"] = { ok: false, detail: renderError };
+  await post("/api/host/e2e_report", { payload: { phase: "done", ok, stepCount: Object.keys(steps).length, steps,
+    state: { connected: agentSnap && agentSnap.connected,
+             taskStatus: agentSnap && agentSnap.task && agentSnap.task.status,
+             evidence: agentSnap ? agentSnap.evidence.length : 0,
+             proposals: agentSnap ? agentSnap.proposals.length : 0,
+             layouts: agentSnap ? agentSnap.layouts.length : 0,
+             notes: agentSnap ? agentSnap.notes.length : 0 } } });
 }
 
 // Pixel-evidence stage for the drop mask: leave the mask over the library.

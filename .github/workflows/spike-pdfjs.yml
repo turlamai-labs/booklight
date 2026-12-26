@@ -9,11 +9,11 @@ on:
     branches: [main]
 
 env:
-  GLAZE_PIN: df0c98efc66a53029e17eef15ebda2212c507aa0
-  GLAZE_RIVET_PIN: bf7a62b9a3331bd5d6df48d1b7fe77be0cfed90d
+  GLAZE_PIN: 3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
+  GLAZE_RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # The Windows verified-TLS installer reads RIVET_PIN; the spike pins the
   # rivet revision glaze itself is built against (same pairing as podlens).
-  RIVET_PIN: bf7a62b9a3331bd5d6df48d1b7fe77be0cfed90d
+  RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # GPU-less hosted runners have no DRI3 device; WebKitGTK must fall back
   # to the software path or webview startup crashes (glaze docs/ci.md).
   WEBKIT_DISABLE_DMABUF_RENDERER: '1'
@@ -55,8 +55,8 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
-          raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}"
       - name: Linux webview runtime deps
         if: runner.os == 'Linux'
         run: |

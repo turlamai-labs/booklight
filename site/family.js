@@ -1,12 +1,13 @@
-/* site-kit v1.0.4 — generated from github.com/turlamai/site-kit; do not edit per-site. */
+/* site-kit v1.3.2 — generated from github.com/turlamai-labs/site-kit; do not edit per-site. */
 /* ============================================================
    site-kit family.js — shared engine for jrtx.site family sites
-   Single source of truth: github.com/turlamai/site-kit
-   Three engines, zero dependencies:
+   Single source of truth: github.com/turlamai-labs/site-kit
+   Four engines, zero dependencies:
      1. Theme   — follow system, manual override persisted per-site
      2. I18N    — follow browser locale, manual override persisted,
                   dictionaries supplied by the page (zh is canonical)
      3. Download— robust platform detection + release-asset resolver
+     4. Stamp   — keep the footer's printed kit version honest
 
    Page contract (see template/index.html):
      <html data-kit-id="<site-id>">
@@ -168,27 +169,39 @@
             apply();
             var wrap = document.querySelector('.kit-lang');
             if (wrap) {
+                var btn = wrap.querySelector('.kit-lang-btn');
+                function setOpen(open, restoreFocus) {
+                    wrap.classList.toggle('kit-open', open);
+                    if (btn) {
+                        btn.setAttribute('aria-expanded', String(open));
+                        if (!open && restoreFocus) btn.focus();
+                    }
+                }
                 wrap.querySelectorAll('[data-kit-lang]').forEach(function (b) {
                     b.addEventListener('click', function () {
                         setLang(b.dataset.kitLang);
-                        wrap.classList.remove('kit-open');
-                        if (b.closest('.kit-lang-btn')) return;
-                        var btn = wrap.querySelector('.kit-lang-btn');
-                        if (btn) btn.setAttribute('aria-expanded', 'false');
+                        setOpen(false, !b.closest('.kit-lang-btn'));
                     });
                 });
-                var btn = wrap.querySelector('.kit-lang-btn');
                 if (btn) {
                     btn.addEventListener('click', function (e) {
                         e.stopPropagation();
-                        var open = wrap.classList.toggle('kit-open');
-                        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+                        setOpen(!wrap.classList.contains('kit-open'), false);
                     });
                 }
+                wrap.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape' && wrap.classList.contains('kit-open')) {
+                        e.preventDefault();
+                        setOpen(false, true);
+                    }
+                });
+                wrap.addEventListener('focusout', function (e) {
+                    if (!wrap.contains(e.relatedTarget)) setOpen(false, false);
+                });
+                document.addEventListener('click', function (e) {
+                    if (!wrap.contains(e.target)) setOpen(false, false);
+                });
             }
-            document.addEventListener('click', function (e) {
-                if (wrap && !wrap.contains(e.target)) wrap.classList.remove('kit-open');
-            });
             if (typeof navigator !== 'undefined' && 'languagechange' in window) {
                 window.addEventListener('languagechange', function () {
                     if (!storageGet(LANG_KEY)) { lang = detect(); apply(); Download.refreshLabels(); }
@@ -200,18 +213,24 @@
 
     /* ================= 3. Download resolver ================= */
     /* Config (id="kit-download"):
-         { "repo": "turlamai/<name>",
+         { "repo": "turlamai-labs/<name>",
            "assets": { "mac": "<name>-{v}-macos-{arch}.dmg", ... },
            "archMap": { "linux": { "x64": "x86_64", "arm64": "aarch64" } } }
        Patterns may use {v} (version, no leading v) and {arch}.
        Policy: Windows UA always wins; unknown OS never defaults to mac —
-       the CTA falls back to the Releases page instead of the wrong package. */
+       the CTA falls back to the Releases page instead of the wrong package.
+       Sources: the family download edge (dl.jrtx.site, served by
+       edge/worker.js) is tried first because github.com is slow or
+       unreachable from mainland China; any failure falls back to the
+       GitHub API. Either way the file is the same GitHub release asset. */
     var Download = (function () {
         var config = readJSON('kit-download');
         var resolved = { mac: null, win: null, linux: null };
         var arch = { mac: 'arm64', win: 'x64', linux: 'x64' };
         var os = null;
         var VER_RE = /^v?\d+\.\d+\.\d+$/;
+        var GITHUB = 'https://github.com';
+        var MIRROR = (config && config.mirror) || 'https://dl.jrtx.site';
 
         function detectOS(ua) {
             if (/Windows NT|Windows Phone|Windows CE/i.test(ua)) return 'win';
@@ -271,7 +290,7 @@
             });
         }
 
-        function resolveFromRelease(data) {
+        function resolveFromRelease(data, base) {
             var tag = data && data.tag_name;
             if (!tag || data.draft || data.prerelease || !VER_RE.test(tag)) return false;
             var version = tag.replace(/^v/, '');
@@ -284,7 +303,7 @@
                     return a.name === name && a.size > 0;
                 });
                 if (hit) {
-                    resolved[p] = 'https://github.com/' + config.repo +
+                    resolved[p] = base + '/' + config.repo +
                         '/releases/download/' + tag + '/' + name;
                     any = true;
                 }
@@ -339,26 +358,82 @@
             fetchRelease();
         }
 
-        function fetchRelease() {
-            if (!config) return;
+        function getJSON(url, timeout, accept) {
             var ctrl = ('AbortController' in window) ? new AbortController() : null;
-            var opts = { headers: { 'Accept': 'application/vnd.github+json' }, cache: 'no-store' };
+            var opts = { headers: { 'Accept': accept }, cache: 'no-store' };
             if (ctrl) {
                 opts.signal = ctrl.signal;
-                setTimeout(function () { ctrl.abort(); }, 5000);
+                setTimeout(function () { ctrl.abort(); }, timeout);
             }
-            fetch('https://api.github.com/repos/' + config.repo + '/releases/latest', opts)
-                .then(function (r) { if (!r.ok) throw new Error('release lookup ' + r.status); return r.json(); })
+            return fetch(url, opts)
+                .then(function (r) { if (!r.ok) throw new Error('release lookup ' + r.status); return r.json(); });
+        }
+        function announce() {
+            document.dispatchEvent(new CustomEvent('kit:download-resolved', {
+                detail: { os: os, arch: arch, resolved: resolved }
+            }));
+        }
+        function fromGithub() {
+            return getJSON('https://api.github.com/repos/' + config.repo + '/releases/latest',
+                5000, 'application/vnd.github+json')
                 .then(function (data) {
-                    if (resolveFromRelease(data)) render();
-                    document.dispatchEvent(new CustomEvent('kit:download-resolved', {
-                        detail: { os: os, arch: arch, resolved: resolved }
-                    }));
+                    if (resolveFromRelease(data, GITHUB)) render();
+                    announce();
                 })
                 .catch(function () { /* Releases page remains the safe fallback. */ });
         }
+        function fetchRelease() {
+            if (!config) return;
+            // Mirror first (short timeout: an unresolvable host must not keep
+            // visitors waiting). If it answers but holds no usable stable
+            // release, or is unreachable, fall back to the GitHub API.
+            getJSON(MIRROR + '/' + config.repo + '/releases/latest.json', 4000, 'application/json')
+                .then(function (data) {
+                    if (resolveFromRelease(data, MIRROR)) { render(); announce(); return; }
+                    return fromGithub();
+                }, fromGithub);
+        }
 
         return { bind: bind, refreshLabels: renderLabels };
+    })();
+
+    /* ================= 4. Stamp ================= */
+    var Stamp = (function () {
+        // Footer bottom bars print "site-kit vX.Y.Z" right in the markup.
+        // That value goes stale the moment a site syncs fresh assets
+        // without touching its HTML, so the engine rewrites it from the
+        // deployed site-kit.version file — the same file the drift audit
+        // compares. Pages keep their printed value as the no-JS fallback.
+        var PRINTED = /site-kit v\d+\.\d+\.\d+/;
+        function versionUrl() {
+            // Resolve against family.js itself, not the document: kit pages
+            // live in subdirectories (../family.css) as well as at roots.
+            var script = document.querySelector('script[src*="family.js"]');
+            if (!script) return null;
+            try { return new URL('site-kit.version', script.src).href; } catch (e) { return null; }
+        }
+        function rewrite(version) {
+            var scope = document.querySelector('.kit-footer') || document.body;
+            var walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+            var node;
+            while ((node = walker.nextNode())) {
+                if (PRINTED.test(node.nodeValue)) {
+                    node.nodeValue = node.nodeValue.replace(PRINTED, 'site-kit v' + version);
+                }
+            }
+        }
+        function bind() {
+            var url = versionUrl();
+            if (!url || !window.fetch) return;
+            fetch(url, { cache: 'no-cache' })
+                .then(function (res) { return res.ok ? res.text() : ''; })
+                .then(function (text) {
+                    var version = (text || '').trim();
+                    if (/^\d+\.\d+\.\d+$/.test(version)) rewrite(version);
+                })
+                .catch(function () { /* offline or missing: keep the printed stamp */ });
+        }
+        return { bind: bind };
     })();
 
     /* ================= Bootstrap ================= */
@@ -366,6 +441,7 @@
         Theme.bind();
         I18N.bind();
         Download.bind();
+        Stamp.bind();
         docEl.dataset.kitReady = 'true';
     }
     if (document.readyState === 'loading') {

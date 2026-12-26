@@ -12,7 +12,7 @@ Booklight is free and non-commercial. Reading, annotation, light editing, single
 
 Desktop previews for macOS, Windows and Linux. Check the release for the architecture you need; mobile is not included.
 
-Use [official Releases](https://github.com/turlamai/booklight/releases), select an explicitly listed OS/architecture asset, read its release notes and check supplied checksums. An absent asset/platform is not a delivery promise. Preview builds may lack publisher signing or notarization; do not disable system-wide security protections to install them.
+Download from the [product page](https://booklight.jrtx.site/), which serves the files through `dl.jrtx.site`, or from [official Releases](https://github.com/turlamai-labs/booklight/releases) when that host is unreachable; select an explicitly listed OS/architecture asset, read its release notes and check supplied checksums. An absent asset/platform is not a delivery promise. Preview builds may lack publisher signing or notarization; do not disable system-wide security protections to install them.
 
 ## Your first successful session
 
@@ -65,7 +65,7 @@ Reading is local. AI requests send selected text and conversation context to you
 
 Before every translation, summary or chat request, Booklight shows a native review dialog with the action, the selected scope and exact Unicode-character counts for document content, conversation history, your question and their total. Only **Continue** starts the provider request; **Cancel** leaves the typed question and conversation unchanged. The displayed total covers your content, not Booklight's additional provider instructions.
 
-Your API key is not written to `settings.json`. Booklight stores it in the operating system credential store (macOS Keychain, Linux Secret Service, or Windows DPAPI) and falls back to an owner-only file only when no desktop store is available. Provider error text is redacted before it can appear in a dialog or support log; `settings.json` keeps an empty `api_key` field for compatibility with older releases.
+On Windows, Booklight uses Windows Credential Manager via keyring-wincred. Existing DPAPI or historical file credentials are migrated for the active profile, verified by reading back the new credential before retiring the old files. A migration marker prevents stale files from restoring deleted credentials. Credential errors stop settings writes rather than silently writing a plaintext key. If migration fails, keep the original profile files and retry under the same Windows user; do not delete the migration marker or share the credential files. macOS Keychain and Linux Secret Service retain their existing owner-only file fallback when the desktop store is unavailable. Provider errors are redacted before display or logging.
 
 ## Known limits
 
@@ -77,7 +77,7 @@ Back up data and read the destination release notes first. An in-app update chec
 
 ## Get help
 
-Report problems in [GitHub Issues](https://github.com/turlamai/booklight/issues), in English or Chinese. Include the version, OS/architecture, installation channel, steps, expected result and actual result. Reproduce with synthetic input first; do not attach keys, credentials, databases, private source documents or complete logs. Public support has no guaranteed response time.
+Report problems in [GitHub Issues](https://github.com/turlamai-labs/booklight/issues), in English or Chinese. Include the version, OS/architecture, installation channel, steps, expected result and actual result. Reproduce with synthetic input first; do not attach keys, credentials, databases, private source documents or complete logs. Public support has no guaranteed response time.
 
 ## Further reading
 

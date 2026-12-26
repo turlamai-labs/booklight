@@ -4,7 +4,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[Releases](https://github.com/turlamai/booklight/releases) · [CI](https://github.com/turlamai/booklight/actions/workflows/ci.yml) · [License](LICENSE)
+[Releases](https://github.com/turlamai-labs/booklight/releases) · [CI](https://github.com/turlamai-labs/booklight/actions/workflows/ci.yml) · [License](LICENSE)
 
 Booklight is a PDF / EPUB reader and light PDF editor for macOS, Windows and Linux. It is **not** an iBooks-style library manager. Your files stay in their original folders: there is no managed book catalog, cover library, reading-time tracking, goal, streak or database.
 
@@ -27,10 +27,23 @@ There is no book import step. New profiles prefer annotation sidecars next to th
 
 ## Architecture
 
-One web UI (`host/web/`) on the [glaze](https://github.com/turlamai/glaze)
+One web UI (`host/web/`) on the [glaze](https://github.com/turlamai-labs/glaze)
 carrier (system WebView + embedded Racket CS runtime) serves macOS, Windows
 and Linux alike. PDF rendering uses pdf.js; page surgery stays in the
 self-contained Racket reader (`racket/booklight/pdfdoc.rkt`).
+
+## Command line (no window)
+
+The same Racket core answers one-shot commands through `racket cli/main.rkt`, so an agent or a script can open a document, list its annotations and export them without the web UI. Every command prints one JSON object with sorted keys; check `ok` first. Exit codes: 0 success · 1 failure · 2 usage error.
+
+```bash
+racket cli/main.rkt open book.epub                        # title, chapters/pages, table of contents
+racket cli/main.rkt annotations book.pdf                  # annotations and bookmarks as stored
+racket cli/main.rkt export annotations book.pdf --output notes.md
+racket cli/main.rkt operations                            # the agent operation table
+```
+
+`--config-dir <dir>` points at a Booklight profile (default: the desktop profile). The CLI never writes the annotation store — that stays owned by the desktop instance — so both can run at the same time; `export` refuses a target inside the store. The full table is in [docs/AGENT-OPERATIONS.md](docs/AGENT-OPERATIONS.md).
 
 One Racket core communicates through typed RPC (RVT1). The RPC surface is
 the single contract (`glaze-schema.json`): the legacy shelf endpoints are
@@ -47,7 +60,7 @@ racket host/verify.rkt
 
 ## Install
 
-Download from [Releases](https://github.com/turlamai/booklight/releases/latest).
+Download from the [product page](https://booklight.jrtx.site/); installers are served through `dl.jrtx.site`, with [GitHub Releases](https://github.com/turlamai-labs/booklight/releases/latest) as the fallback and the source of release notes.
 Assets follow `booklight-<version>-<os>-<arch>.<ext>`:
 
 | Platform | Installers | Portable zip (in-app updates) |
@@ -59,7 +72,7 @@ Assets follow `booklight-<version>-<os>-<arch>.<ext>`:
 Every release carries a checked `SHA256SUMS`, and the in-app updater
 consumes the Ed25519-signed `update-manifest.json` feed (key id
 `booklight-2026-11`; Sigstore provenance: `gh attestation verify <file>
--R turlamai/booklight`).
+-R turlamai-labs/booklight`).
 
 macOS release builds are Developer ID-signed and notarized by the release
 pipeline (a tag release fails closed without signing credentials). Local

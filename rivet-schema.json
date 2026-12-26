@@ -47,7 +47,35 @@
         "es"
       ],
       "name": "TargetLanguage"
-    }
+    },
+  {
+    "cases": [
+      "running",
+      "review",
+      "completed",
+      "paused",
+      "cancelled",
+      "failed",
+      "no-results"
+    ],
+    "name": "AgentTaskStatus"
+  },
+  {
+    "cases": [
+      "annotation",
+      "layout"
+    ],
+    "name": "AgentProposalType"
+  },
+  {
+    "cases": [
+      "pending",
+      "applied",
+      "rejected",
+      "undone"
+    ],
+    "name": "AgentProposalStatus"
+  }
   ],
   "events": [
     {
@@ -537,7 +565,632 @@
         }
       ],
       "name": "TestResult"
-    }
+    },
+  {
+    "name": "AgentBlock",
+    "fields": [
+      {
+        "name": "page",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "title",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "text",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "rect-milli",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "Int64"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentDocInfo",
+    "fields": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "name",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "pages",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "revision",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "blocks",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentBlock"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentGrant",
+    "fields": [
+      {
+        "name": "docs",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "read",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      },
+      {
+        "name": "annotate",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      },
+      {
+        "name": "edit",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentAnchor",
+    "fields": [
+      {
+        "name": "document-id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "revision",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "page-index",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "page-label",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "rect-milli",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "Int64"
+          }
+        }
+      },
+      {
+        "name": "quote",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentEvidence",
+    "fields": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "document-id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "anchor",
+        "type": {
+          "kind": "record",
+          "name": "AgentAnchor"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentProposal",
+    "fields": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "type",
+        "type": {
+          "kind": "record",
+          "name": "AgentProposalType"
+        }
+      },
+      {
+        "name": "document-id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "base-revision",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "anchor",
+        "type": {
+          "kind": "record",
+          "name": "AgentAnchor"
+        }
+      },
+      {
+        "name": "note",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "before",
+        "type": {
+          "kind": "optional",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "after",
+        "type": {
+          "kind": "optional",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "selected",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      },
+      {
+        "name": "status",
+        "type": {
+          "kind": "record",
+          "name": "AgentProposalStatus"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentPageNote",
+    "fields": [
+      {
+        "name": "document-id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "page",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "note",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentLayoutState",
+    "fields": [
+      {
+        "name": "key",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "value",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentTransaction",
+    "fields": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "proposal-count",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "documents",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "after-revisions",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "Int64"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentAuditEntry",
+    "fields": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "at-ms",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "task-id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "action",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "message",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentTaskView",
+    "fields": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "objective",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "keywords",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "docs",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "type": {
+          "kind": "record",
+          "name": "AgentTaskStatus"
+        }
+      },
+      {
+        "name": "phase",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "error",
+        "type": {
+          "kind": "optional",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentSnapshot",
+    "fields": [
+      {
+        "name": "connected",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      },
+      {
+        "name": "grant",
+        "type": {
+          "kind": "record",
+          "name": "AgentGrant"
+        }
+      },
+      {
+        "name": "grant-version",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "docs",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentDocInfo"
+          }
+        }
+      },
+      {
+        "name": "task",
+        "type": {
+          "kind": "optional",
+          "element": {
+            "kind": "record",
+            "name": "AgentTaskView"
+          }
+        }
+      },
+      {
+        "name": "evidence",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentEvidence"
+          }
+        }
+      },
+      {
+        "name": "proposals",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentProposal"
+          }
+        }
+      },
+      {
+        "name": "notes",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentPageNote"
+          }
+        }
+      },
+      {
+        "name": "layouts",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentLayoutState"
+          }
+        }
+      },
+      {
+        "name": "transactions",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentTransaction"
+          }
+        }
+      },
+      {
+        "name": "audit",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "record",
+            "name": "AgentAuditEntry"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "AgentApplyPlan",
+    "fields": [
+      {
+        "name": "blocked",
+        "type": {
+          "kind": "optional",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "annotation-count",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "layout-count",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      },
+      {
+        "name": "documents",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "revisions",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "Int64"
+          }
+        }
+      },
+      {
+        "name": "one-time",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      },
+      {
+        "name": "grant-version",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      }
+    ]
+  }
   ],
   "rpcs": [
     {
@@ -1306,7 +1959,250 @@
         "kind": "scalar",
         "name": "Bytes"
       }
+    },
+  {
+    "name": "agent-state",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
     }
+  },
+  {
+    "name": "agent-connect",
+    "arguments": [
+      {
+        "name": "grant",
+        "type": {
+          "kind": "record",
+          "name": "AgentGrant"
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-revoke",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-start",
+    "arguments": [
+      {
+        "name": "objective",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "keywords",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "docs",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-stop",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-takeover",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-resume",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-new-task",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-update-proposal",
+    "arguments": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "note",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "name": "selected",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-propose-layout",
+    "arguments": [
+      {
+        "name": "evidence-id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-reject-proposal",
+    "arguments": [
+      {
+        "name": "id",
+        "type": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-reject-selected",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-apply-preview",
+    "arguments": [
+      {
+        "name": "ids",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentApplyPlan"
+    }
+  },
+  {
+    "name": "agent-apply",
+    "arguments": [
+      {
+        "name": "ids",
+        "type": {
+          "kind": "list",
+          "element": {
+            "kind": "scalar",
+            "name": "String"
+          }
+        }
+      },
+      {
+        "name": "one-time",
+        "type": {
+          "kind": "scalar",
+          "name": "Bool"
+        }
+      },
+      {
+        "name": "grant-version",
+        "type": {
+          "kind": "scalar",
+          "name": "Int64"
+        }
+      }
+    ],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-undo",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-refresh-proposals",
+    "arguments": [],
+    "result": {
+      "kind": "record",
+      "name": "AgentSnapshot"
+    }
+  },
+  {
+    "name": "agent-export-record",
+    "arguments": [],
+    "result": {
+      "kind": "scalar",
+      "name": "Bytes"
+    }
+  }
   ],
   "rvt-protocol": 1,
   "states": [

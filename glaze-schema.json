@@ -141,6 +141,74 @@
     },
     {
       "method": "POST",
+      "path": "/api/rpc/agent-state"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-connect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-start"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-takeover"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-resume"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-new-task"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-update-proposal"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-propose-layout"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-reject-proposal"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-reject-selected"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-apply-preview"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-apply"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-undo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-refresh-proposals"
+    },
+    {
+      "method": "POST",
+      "path": "/api/rpc/agent-export-record"
+    },
+    {
+      "method": "POST",
       "path": "/api/health"
     },
     {
@@ -389,6 +457,257 @@
         "result": {
           "kind": "scalar",
           "name": "Bool"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentApply",
+        "parameters": [
+          {
+            "name": "ids",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
+            }
+          },
+          {
+            "name": "oneTime",
+            "type": {
+              "kind": "scalar",
+              "name": "Bool"
+            }
+          },
+          {
+            "name": "grantVersion",
+            "type": {
+              "kind": "scalar",
+              "name": "Int64"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentApplyPreview",
+        "parameters": [
+          {
+            "name": "ids",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentConnect",
+        "parameters": [
+          {
+            "name": "grant",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentExportRecord",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "String"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentNewTask",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentProposeLayout",
+        "parameters": [
+          {
+            "name": "evidenceId",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentRefreshProposals",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentRejectProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentRejectSelected",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentResume",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentRevoke",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentStart",
+        "parameters": [
+          {
+            "name": "objective",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "keywords",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "docs",
+            "type": {
+              "kind": "scalar",
+              "name": "Value"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentState",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentStop",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentTakeover",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentUndo",
+        "parameters": [],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
+        }
+      },
+      {
+        "errors": [],
+        "name": "rpcAgentUpdateProposal",
+        "parameters": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "scalar",
+              "name": "String"
+            }
+          },
+          {
+            "name": "selected",
+            "type": {
+              "kind": "scalar",
+              "name": "Bool"
+            }
+          }
+        ],
+        "result": {
+          "kind": "scalar",
+          "name": "Value"
         }
       },
       {

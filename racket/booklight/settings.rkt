@@ -214,34 +214,43 @@
   (unbox result))
 
 (define (read-stored-api-key)
-  (hash-ref!
-   stored-key-cache
-   (path->string (current-config-dir))
-   (lambda ()
-     (call-with-store-timeout
-      3
-      (lambda ()
-        (define value (secure-store-read (key-store) key-store-service key-store-account))
-        (if value (bytes->string/utf-8 value) ""))
-      ""))))
+  (define cache-key (path->string (current-config-dir)))
+  (define (read-key)
+    (define value (secure-store-read (key-store) key-store-service key-store-account))
+    (if value (bytes->string/utf-8 value) ""))
+  (if (eq? (system-type) 'windows)
+      ;; Native credential errors are not missing credentials. Never cache
+      ;; a synthetic empty key or start a background migration on timeout.
+      (let ([value (read-key)])
+        (hash-set! stored-key-cache cache-key value)
+        value)
+      (hash-ref! stored-key-cache cache-key
+                 (lambda () (call-with-store-timeout 3 read-key "")))))
 
-;; Persists the key. Returns #t when it reached the OS store; #f means the
-;; caller must fall back to the owner-only settings file.
+;; Windows native operations run synchronously to avoid a timed-out write
+;; racing a subsequent save or deletion. Unix retains its existing timeout.
 (define (write-stored-api-key key)
   (define cache-key (path->string (current-config-dir)))
+  (define (persist)
+    (define store (key-store))
+    (if (string=? key "")
+        (secure-store-delete store key-store-service key-store-account)
+        (secure-store-write store key-store-service key-store-account
+                            (string->bytes/utf-8 key)))
+    #t)
   (cond
+    [(eq? (system-type) 'windows)
+     ;; Read before deciding whether a write is redundant, and propagate
+     ;; read failures instead of treating them as permission to delete.
+     (define current (read-stored-api-key))
+     (unless (equal? current key)
+       (hash-remove! stored-key-cache cache-key)
+       (persist))
+     (hash-set! stored-key-cache cache-key key)
+     #t]
     [(equal? (hash-ref stored-key-cache cache-key #f) key) #t]
     [else
-     (define stored?
-       (call-with-store-timeout
-        5
-        (lambda ()
-          (if (string=? key "")
-              (begin (secure-store-delete (key-store) key-store-service key-store-account) #t)
-              (begin (secure-store-write (key-store) key-store-service key-store-account
-                                         (string->bytes/utf-8 key))
-                     #t)))
-        #f))
+     (define stored? (call-with-store-timeout 5 persist #f))
      (when stored? (hash-set! stored-key-cache cache-key key))
      stored?]))
 
@@ -400,6 +409,8 @@
     (define stored? (write-stored-api-key key))
     ;; If no desktop store accepted the key, keep the v1 plaintext fallback in
     ;; an owner-only file rather than silently losing the credential.
+    (when (and (eq? (system-type) 'windows) (not stored?))
+      (error 'save-settings! "Windows credential storage failed; settings were not overwritten"))
     (define serialized-key (if stored? "" key))
     (define data (json-value->bytes (settings->storage settings serialized-key)))
     ;; Stage the complete new preferences file and atomically rename it.

@@ -13,15 +13,15 @@
 <body>
 <div class="window" id="app">
   <div class="titlebar">
-    <div class="lights"><i></i><i></i><i></i></div>
-    <button class="iconbtn" id="sidebarBtn" data-i18n-title="ui.toolbar.panel">◧</button>
+    <button class="iconbtn" id="sidebarBtn" data-i18n-title="ui.toolbar.panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM10 4v16"/></svg></button>
     <div><div class="t" id="docTitle">Booklight</div><div class="sub" id="docSub"></div></div>
     <div class="sp"></div>
     <button class="btn" id="openBtn" data-i18n="ui.welcome.open-document"></button>
     <button class="btn" id="researchBtn" data-i18n="ui.menu.research"></button>
+    <button class="btn" id="agentBtn" data-i18n="ui.agent.entry"></button>
     <button class="btn" id="settingsBtn" data-i18n="ui.tab.settings"></button>
     <button class="btn primary" id="aiBtn" data-i18n="ui.toolbar.ai" hidden></button>
-    <button class="iconbtn" id="themeBtn" data-i18n-title="ui.toolbar.theme-dark">◐</button>
+    <button class="iconbtn" id="themeBtn" data-i18n-title="ui.toolbar.theme-dark" aria-label=""><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg></button>
     <button class="iconbtn" id="langBtn" title="Language">文</button>
   </div>
   <div class="tabbar" id="tabbar" hidden></div>
@@ -132,6 +132,21 @@
               </select>
               <div class="hint" data-i18n="ui.settings.language-note"></div></div>
           </div>
+          <div class="group" id="agentGroup">
+            <div class="gh" data-i18n="ui.agent.settings.title"></div>
+            <div class="frow"><label class="fl"></label>
+              <div class="fl-wide"><span id="agentGrantSummary"></span>
+                <span class="hint" data-i18n="ui.agent.settings.note"></span></div></div>
+            <div class="frow agent-doc-rows" id="agentDocRows"></div>
+            <div class="frow"><label class="fl"></label>
+              <div class="acts">
+                <button class="btn primary" id="agentConnectBtn"></button>
+                <button class="btn danger" id="agentRevokeBtn" hidden></button>
+                <button class="btn" id="agentOpenTaskBtn" data-i18n="ui.agent.settings.open-task"></button>
+              </div></div>
+            <div class="frow"><label class="fl"></label>
+              <div class="hint" data-i18n="ui.agent.settings.scopes-note"></div></div>
+          </div>
           <div class="group">
             <div class="gh" data-i18n="ui.sidebar.annotations"></div>
             <div class="frow"><label class="check"><input type="checkbox" id="setSidecar"></label>
@@ -156,6 +171,93 @@
           <div class="dlist" id="deckList"></div>
           <div class="foot" data-i18n="ui.research.deck-footer"></div>
         </aside>
+      </div>
+      <!-- agent tasks (prototype agent.html; session-scoped demo engine) -->
+      <div class="view agent-wrap" id="view-agent" hidden>
+        <div class="agent-intro" id="agentIntro">
+          <section class="agent-compose">
+            <div class="eyebrow" data-i18n="ui.agent.task.eyebrow"></div>
+            <h1 data-i18n="ui.agent.task.h1"></h1>
+            <p class="muted" data-i18n="ui.agent.task.sub"></p>
+            <label class="flabel" for="agentObjective" data-i18n="ui.agent.task.objective"></label>
+            <textarea class="field col" id="agentObjective" rows="2"></textarea>
+            <label class="flabel" for="agentKeywords" data-i18n="ui.agent.task.keywords"></label>
+            <input class="field" id="agentKeywords" data-i18n-ph="ui.agent.task.keywords-ph">
+            <div class="hint" data-i18n="ui.agent.task.boundary-note"></div>
+            <fieldset class="agent-fieldset">
+              <legend data-i18n="ui.agent.task.docs-legend"></legend>
+              <div id="agentTaskDocs"></div>
+            </fieldset>
+            <div class="hint err" id="agentFormError" hidden></div>
+            <div class="acts">
+              <button class="btn primary" id="agentStartBtn"></button>
+              <button class="btn" id="agentViewGrantsBtn" data-i18n="ui.agent.task.view-grants"></button>
+            </div>
+            <div class="hint" data-i18n="ui.agent.task.start-note"></div>
+          </section>
+          <aside class="agent-principles">
+            <h2 data-i18n="ui.agent.principles.title"></h2>
+            <div class="pr"><h3 data-i18n="ui.agent.principle.grant.title"></h3><p data-i18n="ui.agent.principle.grant.body"></p></div>
+            <div class="pr"><h3 data-i18n="ui.agent.principle.evidence.title"></h3><p data-i18n="ui.agent.principle.evidence.body"></p></div>
+            <div class="pr"><h3 data-i18n="ui.agent.principle.review.title"></h3><p data-i18n="ui.agent.principle.review.body"></p></div>
+            <div class="agent-connection"><span class="dot" id="agentConnDot"></span><span id="agentConnText"></span></div>
+          </aside>
+        </div>
+        <div class="agent-taskview" id="agentTaskView" hidden>
+          <header class="agent-taskbar">
+            <div class="tb-info">
+              <div class="eyebrow" data-i18n="ui.agent.taskbar.eyebrow"></div>
+              <h1 id="agentTaskObjective"></h1>
+              <div class="tiny muted" id="agentTaskMeta"></div>
+            </div>
+            <div class="acts" id="agentTaskActions"></div>
+          </header>
+          <ol class="agent-steps" id="agentSteps"></ol>
+          <div class="banner busy agent-progress" id="agentProgress" hidden>
+            <span class="spin"></span><span data-i18n="ui.agent.status.running"></span>
+          </div>
+          <div class="banner warn" id="agentNotice" hidden>
+            <span id="agentNoticeText"></span><span class="go" id="agentNoticeGo"></span>
+          </div>
+          <div class="agent-review">
+            <section class="agent-pane">
+              <div class="pane-head">
+                <h2><span data-i18n="ui.agent.evidence.title"></span> <span class="muted" id="agentEvidenceCount"></span></h2>
+                <div class="sp"></div>
+                <button class="btn" id="agentExportBtn" data-i18n="ui.agent.export-record"></button>
+              </div>
+              <div class="pane-body" id="agentEvidenceList"></div>
+            </section>
+            <aside class="agent-pane proposals">
+              <div class="pane-head">
+                <h2><span data-i18n="ui.agent.proposals.title"></span> <span class="muted" id="agentPendingCount"></span></h2>
+                <span class="tiny muted" data-i18n="ui.agent.proposals.note"></span>
+              </div>
+              <div class="pane-body" id="agentProposalList"></div>
+              <div class="pane-foot">
+                <div class="tiny muted" id="agentApplyNote"></div>
+                <div class="acts">
+                  <button class="btn" id="agentUndoBtn" hidden></button>
+                  <button class="btn danger" id="agentRejectSelBtn" data-i18n="ui.agent.reject-selected"></button>
+                  <button class="btn primary" id="agentApplyBtn" data-i18n="ui.agent.apply-selected"></button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+      <!-- agent evidence source view (sample PDF-layout sheet) -->
+      <div class="view reader-wrap" id="view-agent-doc" hidden>
+        <div class="chapterbar agent-docbar">
+          <div class="doc-info"><div class="t" id="agentDocTitle"></div><div class="tiny muted" id="agentDocSub"></div></div>
+          <div class="sp"></div>
+          <button class="btn" id="agentDocNotesBtn"></button>
+          <button class="btn" id="agentDocBackBtn" data-i18n="ui.agent.doc.back"></button>
+        </div>
+        <div class="reader paper" id="agentDocReader">
+          <div class="measure agent-sheet" id="agentDocProse"></div>
+        </div>
+        <div class="chapterbar"><span class="tiny muted" data-i18n="ui.agent.doc.footer"></span></div>
       </div>
       <div class="statusbar" id="statusbar"><span id="statusText"></span><span class="sp"></span><span id="statusSave"></span></div>
     </section>
@@ -203,6 +305,53 @@
     <button class="btn" id="pvCancel" data-i18n="ui.ai-preview.cancel"></button>
     <button class="btn primary" id="pvContinue" data-i18n="ui.ai-preview.continue"></button>
   </div>
+</dialog>
+<dialog id="agentGrantDialog" class="menu-dialog agent-dialog">
+  <h2 id="agentGrantTitle"></h2>
+  <p class="muted snote" data-i18n="ui.agent.grant.intro"></p>
+  <fieldset class="agent-fieldset">
+    <legend data-i18n="ui.agent.grant.docs-legend"></legend>
+    <div id="agentGrantDocs"></div>
+  </fieldset>
+  <fieldset class="agent-fieldset">
+    <legend data-i18n="ui.agent.grant.ops-legend"></legend>
+    <label class="agent-grant-row"><input type="checkbox" id="grantRead">
+      <span><span data-i18n="ui.agent.grant.read"></span><small class="muted" data-i18n="ui.agent.grant.read-desc"></small></span></label>
+    <label class="agent-grant-row"><input type="checkbox" id="grantAnnotate">
+      <span><span data-i18n="ui.agent.grant.annotate"></span><small class="muted" data-i18n="ui.agent.grant.annotate-desc"></small></span></label>
+    <label class="agent-grant-row"><input type="checkbox" id="grantEdit">
+      <span><span data-i18n="ui.agent.grant.edit"></span><small class="muted" data-i18n="ui.agent.grant.edit-desc"></small></span></label>
+    <p class="tiny muted" data-i18n="ui.agent.grant.external-note"></p>
+  </fieldset>
+  <p class="hint err" id="agentGrantError" hidden></p>
+  <div class="dialog-actions">
+    <button class="btn" id="agentGrantCancel" data-i18n="ui.password.cancel"></button>
+    <button class="btn primary" id="agentGrantOk" data-i18n="ui.agent.grant.authorize"></button>
+  </div>
+</dialog>
+<dialog id="agentApplyDialog" class="menu-dialog agent-dialog">
+  <h2 id="agentApplyTitle"></h2>
+  <p class="muted snote" id="agentApplySummary"></p>
+  <ul class="agent-doc-list" id="agentApplyDocs"></ul>
+  <p class="muted snote" id="agentApplyScopeNote"></p>
+  <p class="tiny muted" data-i18n="ui.agent.apply.footnote"></p>
+  <div class="dialog-actions">
+    <button class="btn" id="agentApplyBack" data-i18n="ui.agent.apply.back"></button>
+    <button class="btn primary" id="agentApplyOk"></button>
+  </div>
+</dialog>
+<dialog id="agentBlockedDialog" class="menu-dialog agent-dialog">
+  <h2 data-i18n="ui.agent.blocked.title"></h2>
+  <p class="muted snote" id="agentBlockedBody"></p>
+  <div class="dialog-actions">
+    <button class="btn" id="agentBlockedCancel" data-i18n="ui.password.cancel"></button>
+    <button class="btn primary" id="agentBlockedRefresh" data-i18n="ui.agent.blocked.refresh"></button>
+  </div>
+</dialog>
+<dialog id="agentConfirmDialog" class="menu-dialog agent-dialog">
+  <h2 id="agentConfirmTitle"></h2>
+  <p class="muted snote" id="agentConfirmBody"></p>
+  <div class="dialog-actions" id="agentConfirmActions"></div>
 </dialog>
 <div id="dropmask" class="dropmask" hidden>
   <div class="dm-card"><div class="dm-t" data-i18n="ui.drop"></div><div class="dm-h" data-i18n="ui.welcome.drop-open"></div></div>

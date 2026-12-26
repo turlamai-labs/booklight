@@ -19,8 +19,8 @@
 
 (define keel-pin "e11aa621df48daaa319b17ec742ffce808274c81")
 (define rivet-pin (or (getenv "RIVET_PIN") "v0.16.0"))
-(define keel-url (format "https://github.com/turlamai/keel.git#~a" keel-pin))
-(define rivet-url (format "https://github.com/turlamai/rivet.git#~a" rivet-pin))
+(define keel-url (format "https://github.com/turlamai-labs/keel.git#~a" keel-pin))
+(define rivet-url (format "https://github.com/turlamai-labs/rivet.git#~a" rivet-pin))
 (define include-crypto?
   (for/or ([arg (in-vector (current-command-line-arguments))])
     (equal? arg "--crypto")))
@@ -41,4 +41,7 @@
   (unless (and glaze-pin (not (equal? glaze-pin "")))
     (error 'ci-install-windows-deps "GLAZE_PIN is missing"))
   (pkg-install-command #:auto #t #:no-docs #t
-                       (format "https://github.com/turlamai/glaze.git#~a" glaze-pin)))
+                       (format "https://github.com/turlamai-labs/glaze.git#~a" glaze-pin)))
+
+;; Use the same verified CA sources for the native credential package.
+(pkg-install-command #:auto #t #:no-docs #t "https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1")

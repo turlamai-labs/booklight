@@ -5,7 +5,7 @@
 ;; The Racket domain core (racket/) and the rivet backend (app/backend.rkt)
 ;; are unchanged: this module drives the production backend over real
 ;; in-process RVT1 frames through rivet/bridge (extracted upstream from
-;; Podlens, turlamai/glaze#159 -> turlamai/rivet#493) and exposes every
+;; Podlens, turlamai-labs/glaze#159 -> turlamai-labs/rivet#493) and exposes every
 ;; registered RPC 1:1 as a typed glaze route. rivet-schema.json remains the
 ;; single source of the RPC contract: the bridge codec converts camelCase
 ;; JSON DTOs to field-ordered wire values and back (Bytes ride base64
@@ -227,6 +227,61 @@
   [(POST "api/rpc/update-state" #:returns GString)
    (updateState)
    (rpc/json "update-state" (hasheq))]
+  ;; agent tasks (session-scoped demo engine; AGENT-INTERFACE.md §12)
+  [(POST "api/rpc/agent-state" #:returns GValue)
+   (agentState)
+   (rpc/json "agent-state" (hasheq))]
+  [(POST "api/rpc/agent-connect" #:returns GValue)
+   (agentConnect [grant GValue])
+   (rpc/json "agent-connect" (hasheq 'grant grant))]
+  [(POST "api/rpc/agent-revoke" #:returns GValue)
+   (agentRevoke)
+   (rpc/json "agent-revoke" (hasheq))]
+  [(POST "api/rpc/agent-start" #:returns GValue)
+   (agentStart [objective GString] [keywords GString] [docs GValue])
+   (rpc/json "agent-start"
+             (hasheq 'objective objective 'keywords keywords 'docs docs))]
+  [(POST "api/rpc/agent-stop" #:returns GValue)
+   (agentStop)
+   (rpc/json "agent-stop" (hasheq))]
+  [(POST "api/rpc/agent-takeover" #:returns GValue)
+   (agentTakeover)
+   (rpc/json "agent-takeover" (hasheq))]
+  [(POST "api/rpc/agent-resume" #:returns GValue)
+   (agentResume)
+   (rpc/json "agent-resume" (hasheq))]
+  [(POST "api/rpc/agent-new-task" #:returns GValue)
+   (agentNewTask)
+   (rpc/json "agent-new-task" (hasheq))]
+  [(POST "api/rpc/agent-update-proposal" #:returns GValue)
+   (agentUpdateProposal [id GString] [note GString] [selected GBool])
+   (rpc/json "agent-update-proposal"
+             (hasheq 'id id 'note note 'selected selected))]
+  [(POST "api/rpc/agent-propose-layout" #:returns GValue)
+   (agentProposeLayout [evidenceId GString])
+   (rpc/json "agent-propose-layout" (hasheq 'evidenceId evidenceId))]
+  [(POST "api/rpc/agent-reject-proposal" #:returns GValue)
+   (agentRejectProposal [id GString])
+   (rpc/json "agent-reject-proposal" (hasheq 'id id))]
+  [(POST "api/rpc/agent-reject-selected" #:returns GValue)
+   (agentRejectSelected)
+   (rpc/json "agent-reject-selected" (hasheq))]
+  [(POST "api/rpc/agent-apply-preview" #:returns GValue)
+   (agentApplyPreview [ids GValue])
+   (rpc/json "agent-apply-preview" (hasheq 'ids ids))]
+  [(POST "api/rpc/agent-apply" #:returns GValue)
+   (agentApply [ids GValue] [oneTime GBool] [grantVersion GInt64])
+   (rpc/json "agent-apply"
+             (hasheq 'ids ids 'oneTime oneTime 'grantVersion grantVersion))]
+  [(POST "api/rpc/agent-undo" #:returns GValue)
+   (agentUndo)
+   (rpc/json "agent-undo" (hasheq))]
+  [(POST "api/rpc/agent-refresh-proposals" #:returns GValue)
+   (agentRefreshProposals)
+   (rpc/json "agent-refresh-proposals" (hasheq))]
+  [(POST "api/rpc/agent-export-record" #:returns GString)
+   (agentExportRecord)
+   (rpc/json "agent-export-record" (hasheq))]
 
   ;; ---- host capabilities (not engine RPCs; outside the surface gate) ----
   [(POST "api/health" #:returns GValue)

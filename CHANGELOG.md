@@ -5,6 +5,94 @@ All notable changes to Booklight are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- **命令行入口（issue #117）**：`racket cli/main.rkt` 提供 `open`（解析 EPUB/PDF：标题、章节或页数、目录）、`annotations`（列出已保存的批注与书签，`--mode auto|central|sidecar`）、`export annotations --output <md>`（批注导出为 Markdown）、`operations`（agent 操作表）四个一次性命令，每条输出一个按键排序的 JSON 对象，退出码 0 成功 / 1 失败 / 2 用法错误；`--config-dir` 指定配置目录。CLI 不写批注库，与桌面实例可同时运行，`export` 目标落在批注库内会被拒绝。操作表真源 `racket/booklight/operations.rkt`，`docs/AGENT-OPERATIONS.md` 由它生成，CI 对漂移报错；契约测试 `racket/tests/cli-test.rkt`（固定夹具 `sample.epub`、新增 `sample.pdf`，golden 在 `racket/tests/golden/`）。AGENTS.md 交付表的 agent CLI 行由"不适用"改为实际入口。
+
+### Fixed
+
+- **在线更新链路修复并迁移到组件化契约**（rivet #271、glaze #259）：已发布的
+  v0.1.0/v0.2.0 客户端实际上无法解析线上 feed —— 生产脚本手工拼装的 payload
+  在每条 artifact 里泄漏了 `"signature": null`，而客户端 rivet 将其拒绝为未知
+  字段，导致每次检查更新都以解析错误告终。发布流水线现在直接经
+  `rivet/distribution` 组装并签名（`update-manifest` → `manifest->payload-bytes`
+  → `write-signed-manifest`），与客户端运行同一套线格式校验与 Ed25519 代码，
+  写盘后按客户端路径回读自检后才允许发布。feed 每个目标平台同时发布
+  `"component": "app"` 条目（本版起客户端按 `#:component 'app` 选择）与省略
+  component 键的遗留孪生条目，已在装场的 0.1.0/0.2.0（`#:component #f`）
+  客户端仍能选中更新；rivet 的条目身份含 component，双条目合法。发布门禁
+  `raco glaze verify-release-assets` 无法表达桥接 feed（组件-less 条目上
+  `symbol->string` 直接崩溃、且把 app+孪生对同一物理文件的引用判为重复），
+  换成 rivet 原生 `scripts/verify-release-assets.rkt`：保留签名/尺寸/
+  摘要/单段文件名/固定 tag 等原有不变量，并新增桥接不变量（每目标恰一条
+  `app`、至多一条孪生、孪生必须与 `app` 条目同文件同摘要）。CI 新增无密钥
+  冒烟：用一次性密钥在临时根里完整跑通生产脚本与门禁（含损坏资产负例）。
+  CI 与发布钉版同步升级：rivet `0db8b76…` → `cb4ce9b…`（组件化契约 +
+  Waybill 0.4.4 传输委托主线，#544–#548），glaze `f23a404…` →
+  `3d350ca…`。随之把更新测试的下载件服务从明文 HTTP 回环改为真实
+  回环 TLS（自签 localhost 证书经 `#:trusted-ca-file` 注入传输层，与
+  rivet 自家传输测试同构）——Waybill 对每一跳强制 HTTPS 与证书校验。
+
+## [0.2.0] - 2026-11-30
+
+The prototype's Agent task feature ships (#101, #92): human and agent share
+one corpus, and every modification is a reviewed, reversible transaction.
+
+### Added
+
+- **Agent 任务 screen** (prototype `agent.html` is the contract): scoped
+  session grants per sample document (read / annotate / page edits, granted
+  separately), staged tasks (scope → search → resolve → proposals) with
+  stop / take-over / resume, evidence cards with anchors (revision, page,
+  normalized rect, exact quote), editable annotation proposals, page-direction
+  proposals, batch review with one-time approval when write grants are
+  missing, version-staleness blocking with proposal refresh, per-transaction
+  undo, an audit trail and a JSON task-record export. Boundaries are declared
+  in the UI per AGENT-INTERFACE.md §12: local sample corpus only, no MCP/CLI
+  transport, no OCR, no external send, session-scoped state.
+- Engine: `racket/booklight/agent.rkt` owns all agent state (grant lifecycle,
+  phase thread, evidence, proposals, transactions with revision guards,
+  audit) behind 17 typed RPCs; the web UI only renders snapshots and forwards
+  intent. `rivet-schema.json` grows 34 → 51 RPCs; `glaze-schema.json`
+  regenerated; `scripts/check-rpc-surface.py` and the schema gate pass.
+- Settings gains「Agent 连接与权限」; the titlebar gains the Agent entry with
+  the live task status. All strings cross the `shared/i18n` single source
+  (new `ui.agent.*` / `backend.error.agent.*` keys, zh + en).
+- `host/verify.rkt` gains a 9-step agent journey with pixel evidence
+  (`.glaze/verify/booklight-host-agent.png`); `racket/tests/agent-test.rkt`
+  covers the engine (grants, staged phases, staleness, undo, mid-task
+  revocation, audit, export).
+
+### Fixed
+
+- The product page no longer renders the prototype's review canvas inside
+  the real carrier window: the fake traffic lights, the rounded floating
+  1180×760 window shell and the gradient backdrop are prototype-presentation
+  only; the UI now fills the native window's client area (#101, user-visible
+  defect found during real-window acceptance). Dark tokens move to
+  `<html>`, so the body backdrop and the dialogs follow the app appearance
+  (dialogs previously stayed light in dark mode). The S2 journey is
+  unaffected; the review canvas remains in `design/prototype/` where it
+  belongs.
+
+### Changed
+
+- Prototype alignment (#92 product-side): `host/web/app.css` drops its
+  sub-12px copies to meet the shared 12px floor (`.tiny`, `.fpath`,
+  `.side-item small`, `.aloc`, `.hint`, `.sg`, `.deck .cnt`, `.ccard .csrc`,
+  `.ficon` 9px→12px at 38×46, `.rcard .acts .btn` 11px/24px→12px/28px);
+  `#themeBtn`/`#sidebarBtn` use inline SVG line icons (icon = current theme,
+  label = target theme) on the quiet `.iconbtn` base; the product surface
+  gains `:focus-visible` outlines and honors `prefers-reduced-motion`, with
+  the S5 journey smooth-scroll assertion branching on it. Tokens come from
+  the shared.css contrast pass (#93: `--accent`, `--danger`, `--success`,
+  new `--accent-contrast`) and reach the UI through the carrier装配.
+- Prototype-side cleanup (declared in #101): `research.html` drops the stale
+  付费层 pill and title; the app shell's reading demo defaults align to the
+  contract (17px / 608px); AGENT-INTERFACE.md's commercial sentence reflects
+  the 2026-11-18 quality-first decision; shared.css header records the
+  deliberate drift from the retired native-host mirror.
+
 ## [0.1.0] - 2026-11-23
 
 Version line restarted at 0.1.0 with the glaze carrier (#75 S6). The native
@@ -96,7 +184,7 @@ verified by the shipped updater. All prior releases and tags were removed;
   plus a 13-step S2 product journey (`host/verify.rkt`).
 - Glaze carrier (#75 S1): `host/` drives the kept rivet backend over
   in-process RVT1 through `rivet/bridge` (upstream extraction
-  turlamai/rivet#493, glaze#159) and exposes all 34 RPCs 1:1 as typed glaze
+  turlamai-labs/rivet#493, glaze#159) and exposes all 34 RPCs 1:1 as typed glaze
   routes; `glaze-schema.json` baseline + `scripts/check-rpc-surface.py`
   gate; harness probe page + real-window verify on four platforms
   (`.github/workflows/host-ci.yml`). Bytes ride base64 strings at the JSON
