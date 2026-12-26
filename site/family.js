@@ -1,4 +1,4 @@
-/* site-kit v1.3.2 — generated from github.com/turlamai-labs/site-kit; do not edit per-site. */
+/* site-kit v1.3.3 — generated from github.com/turlamai-labs/site-kit; do not edit per-site. */
 /* ============================================================
    site-kit family.js — shared engine for jrtx.site family sites
    Single source of truth: github.com/turlamai-labs/site-kit
@@ -219,6 +219,8 @@
        Patterns may use {v} (version, no leading v) and {arch}.
        Policy: Windows UA always wins; unknown OS never defaults to mac —
        the CTA falls back to the Releases page instead of the wrong package.
+       Stable "latest" wins; a repository with only pre-releases serves its
+       newest published release (the family's first release is a pre-release).
        Sources: the family download edge (dl.jrtx.site, served by
        edge/worker.js) is tried first because github.com is slow or
        unreachable from mainland China; any failure falls back to the
@@ -292,7 +294,11 @@
 
         function resolveFromRelease(data, base) {
             var tag = data && data.tag_name;
-            if (!tag || data.draft || data.prerelease || !VER_RE.test(tag)) return false;
+            // A pre-release is accepted: both sources prefer the stable
+            // "latest" release and only fall back to the newest pre-release
+            // when a repository has published nothing stable yet (every
+            // product's first release is a pre-release).
+            if (!tag || data.draft || !VER_RE.test(tag)) return false;
             var version = tag.replace(/^v/, '');
             var assets = data.assets || [];
             var any = false;
@@ -376,6 +382,14 @@
         function fromGithub() {
             return getJSON('https://api.github.com/repos/' + config.repo + '/releases/latest',
                 5000, 'application/vnd.github+json')
+                .catch(function () {
+                    // No stable release yet: GitHub answers 404 for "latest".
+                    // The newest published release (a pre-release) stands in.
+                    return getJSON('https://api.github.com/repos/' + config.repo + '/releases?per_page=1',
+                        5000, 'application/vnd.github+json').then(function (list) {
+                            return list && list[0] && !list[0].draft ? list[0] : null;
+                        });
+                })
                 .then(function (data) {
                     if (resolveFromRelease(data, GITHUB)) render();
                     announce();
@@ -385,8 +399,8 @@
         function fetchRelease() {
             if (!config) return;
             // Mirror first (short timeout: an unresolvable host must not keep
-            // visitors waiting). If it answers but holds no usable stable
-            // release, or is unreachable, fall back to the GitHub API.
+            // visitors waiting). If it answers but holds no usable release,
+            // or is unreachable, fall back to the GitHub API.
             getJSON(MIRROR + '/' + config.repo + '/releases/latest.json', 4000, 'application/json')
                 .then(function (data) {
                     if (resolveFromRelease(data, MIRROR)) { render(); announce(); return; }
