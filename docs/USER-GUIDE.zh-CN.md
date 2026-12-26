@@ -12,7 +12,7 @@ Booklight 免费且非商业：阅读、批注、轻量编辑、单文档 BYOK A
 
 提供 macOS、Windows、Linux 桌面预览版。所需架构以发布附件为准；不包含移动端。
 
-从[官方 Releases](https://github.com/turlamai-labs/booklight/releases)选择明确标注系统和架构的附件，阅读该版本说明并核对附带校验文件。未列出的附件或平台不视为已交付。预览构建可能没有系统发行者签名或公证；不要为安装而关闭系统安全保护。
+从[产品页](https://booklight.jrtx.site/)下载（文件经 `dl.jrtx.site` 中转），无法访问时改用[官方 Releases](https://github.com/turlamai-labs/booklight/releases)；选择明确标注系统和架构的附件，阅读该版本说明并核对附带校验文件。未列出的附件或平台不视为已交付。预览构建可能没有系统发行者签名或公证；不要为安装而关闭系统安全保护。
 
 ## 第一次使用
 

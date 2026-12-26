@@ -60,7 +60,7 @@ racket host/verify.rkt
 
 ## Install
 
-Download from [Releases](https://github.com/turlamai-labs/booklight/releases/latest).
+Download from the [product page](https://booklight.jrtx.site/); installers are served through `dl.jrtx.site`, with [GitHub Releases](https://github.com/turlamai-labs/booklight/releases/latest) as the fallback and the source of release notes.
 Assets follow `booklight-<version>-<os>-<arch>.<ext>`:
 
 | Platform | Installers | Portable zip (in-app updates) |
