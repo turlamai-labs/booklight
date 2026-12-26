@@ -58,7 +58,7 @@ racket host/verify.rkt
 
 ## 安装
 
-从 [Releases](https://github.com/turlamai-labs/booklight/releases/latest) 下载。
+从[产品页](https://booklight.jrtx.site/)下载；安装包经 `dl.jrtx.site` 中转，无法访问时回退到 [GitHub Releases](https://github.com/turlamai-labs/booklight/releases/latest)，发布说明也在那里。
 资产统一按 `booklight-<version>-<os>-<arch>.<ext>` 命名：
 
 | 平台 | 安装器 | 便携 zip（应用内更新） |

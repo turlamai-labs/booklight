@@ -12,7 +12,7 @@ Booklight is free and non-commercial. Reading, annotation, light editing, single
 
 Desktop previews for macOS, Windows and Linux. Check the release for the architecture you need; mobile is not included.
 
-Use [official Releases](https://github.com/turlamai-labs/booklight/releases), select an explicitly listed OS/architecture asset, read its release notes and check supplied checksums. An absent asset/platform is not a delivery promise. Preview builds may lack publisher signing or notarization; do not disable system-wide security protections to install them.
+Download from the [product page](https://booklight.jrtx.site/), which serves the files through `dl.jrtx.site`, or from [official Releases](https://github.com/turlamai-labs/booklight/releases) when that host is unreachable; select an explicitly listed OS/architecture asset, read its release notes and check supplied checksums. An absent asset/platform is not a delivery promise. Preview builds may lack publisher signing or notarization; do not disable system-wide security protections to install them.
 
 ## Your first successful session
 
