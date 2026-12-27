@@ -1,4 +1,4 @@
-/* site-kit v1.3.3 — generated from github.com/turlamai-labs/site-kit; do not edit per-site. */
+/* site-kit v1.3.4 — generated from github.com/turlamai-labs/site-kit; do not edit per-site. */
 /* ============================================================
    site-kit family.js — shared engine for jrtx.site family sites
    Single source of truth: github.com/turlamai-labs/site-kit
@@ -58,8 +58,16 @@
             storageSet(THEME_KEY, next);
             apply(next);
         }
+        // Resolve the initial theme: an explicit pre-paint on <html> wins,
+        // then the visitor's persisted choice, then the system scheme.
+        function initial() {
+            if (docEl.dataset.theme === 'dark' || docEl.dataset.theme === 'light') return docEl.dataset.theme;
+            var stored = storageGet(THEME_KEY);
+            if (stored === 'dark' || stored === 'light') return stored;
+            return systemDark ? 'dark' : 'light';
+        }
         function bind() {
-            apply(docEl.dataset.theme === 'dark' ? 'dark' : 'light');
+            apply(initial());
             var btn = document.querySelector('.kit-theme-toggle');
             if (btn) btn.addEventListener('click', toggle);
             // System scheme changes only matter when the user has not chosen.
