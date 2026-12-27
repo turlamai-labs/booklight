@@ -24,18 +24,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-vmpal, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: Bogdanp/setup-racket@v1.15
+        if: runner.os != 'macOS'
         with:
           version: stable
           distribution: full
           # Auto-detection installs x64 on arm64 runners (Exec format error);
           # always pass the matrix architecture explicitly.
           architecture: ${{ contains(matrix.os, 'arm') && 'arm64' || 'x64' }}
+      - name: Use Racket on the shared macOS runner
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # Racket is preinstalled in the VMPal macOS virtual machine.
+          version="stable"
+          case "$version" in stable|current) version=9.3 ;; esac
+          echo "$HOME/tools/racket-$version/bin" >> "$GITHUB_PATH"
+          if [ -d "$HOME/tools/cmake/CMake.app/Contents/bin" ]; then
+            echo "$HOME/tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+          fi
+          # The system openssl is LibreSSL without Ed25519.
+          if [ -d "$HOME/tools/openssl/bin" ]; then
+            echo "$HOME/tools/openssl/bin" >> "$GITHUB_PATH"
+          fi
       - name: Export trusted Mozilla CA roots for Windows Racket
         if: runner.os == 'Windows'
         shell: pwsh

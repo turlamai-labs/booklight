@@ -77,22 +77,25 @@ jobs:
       matrix:
         include:
           - arch: arm64
-            runner: macos-latest
+            runner: [self-hosted, macos-vmpal]
             racket-arch: arm64
-          - arch: x64
-            runner: macos-15-intel
-            racket-arch: x64
     env:
       MACOS_SIGNING_CONFIGURED: ${{ secrets.DEVELOPER_ID_P12_B64 != '' && secrets.ASC_KEY_P8_B64 != '' }}
       IS_TAG_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install Racket (${{ matrix.racket-arch }})
-        uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
-          architecture: ${{ matrix.racket-arch }}
+      - name: Use Racket on the shared macOS runner
+        shell: bash
+        run: |
+          # Racket is preinstalled in the VMPal macOS virtual machine.
+          echo "$HOME/tools/racket-9.3/bin" >> "$GITHUB_PATH"
+          if [ -d "$HOME/tools/cmake/CMake.app/Contents/bin" ]; then
+            echo "$HOME/tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+          fi
+          # The system openssl is LibreSSL without Ed25519.
+          if [ -d "$HOME/tools/openssl/bin" ]; then
+            echo "$HOME/tools/openssl/bin" >> "$GITHUB_PATH"
+          fi
       - name: Install Rivet + Glaze (catalog)
         run: |
           raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
@@ -425,7 +428,7 @@ jobs:
   release:
     name: Sign manifest + publish
     needs: [macos, windows, linux]
-    runs-on: macos-latest
+    runs-on: [self-hosted, macos-vmpal]
     steps:
       - uses: actions/checkout@v4
       - name: Require Ed25519 update signing key
@@ -437,11 +440,18 @@ jobs:
             echo "::error::Missing UPDATE_ED25519_PRIVATE_KEY_B64; refusing to publish without a signed update manifest"
             exit 1
           fi
-      - name: Install Racket
-        uses: Bogdanp/setup-racket@v1.15
-        with:
-          version: stable
-          distribution: full
+      - name: Use Racket on the shared macOS runner
+        shell: bash
+        run: |
+          # Racket is preinstalled in the VMPal macOS virtual machine.
+          echo "$HOME/tools/racket-9.3/bin" >> "$GITHUB_PATH"
+          if [ -d "$HOME/tools/cmake/CMake.app/Contents/bin" ]; then
+            echo "$HOME/tools/cmake/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+          fi
+          # The system openssl is LibreSSL without Ed25519.
+          if [ -d "$HOME/tools/openssl/bin" ]; then
+            echo "$HOME/tools/openssl/bin" >> "$GITHUB_PATH"
+          fi
       - name: Install pinned Rivet (catalog; rivet/distribution signs and gates the feed)
         run: |
           raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/rivet.git#${{ needs.validate.outputs.rivet-pin }}'
