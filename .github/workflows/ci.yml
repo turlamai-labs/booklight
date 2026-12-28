@@ -101,7 +101,7 @@ jobs:
           assert report["ok"], report["problems"]
           assert report["version"] == version
           assets = report["assets"]
-          assert len(assets) == 10, f"expected 10 bridge entries, got {len(assets)}"
+          assert len(assets) == 8, f"expected 8 bridge entries, got {len(assets)}"
           targets = {}
           for asset in assets:
               key = (asset["platform"], asset["architecture"], asset["installer"])
