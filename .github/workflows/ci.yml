@@ -55,6 +55,10 @@ jobs:
       - name: Domain core tests
         run: raco test racket/
       # docs/AGENT-OPERATIONS.md is generated from the operation table.
+      - name: Release version alignment
+        run: raco glaze check-release-version --carrier VERSION
+      - name: Updater trust-root test
+        run: raco test tests/update-test.rkt
       - name: Agent operation table has no documentation drift
         run: racket racket/booklight/operations.rkt | diff -u docs/AGENT-OPERATIONS.md -
       - name: Update producer + release-gate dry run (throwaway key, no secrets)
