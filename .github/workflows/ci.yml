@@ -54,6 +54,10 @@ jobs:
           raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Domain core tests
         run: raco test racket/
+      - name: Install Glaze (pin from host-ci.yml)
+        run: |
+          pin="$(grep -m1 -E '^ *GLAZE_PIN:' .github/workflows/host-ci.yml | sed -E 's/.*GLAZE_PIN:[[:space:]]*//')"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${pin}"
       # docs/AGENT-OPERATIONS.md is generated from the operation table.
       - name: Release version alignment
         run: raco glaze check-release-version --carrier VERSION
