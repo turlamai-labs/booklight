@@ -8,6 +8,8 @@ on:
 
 # Single source of truth for the rivet pin the Racket engine tests against;
 # the glaze carrier pins live in host-ci.yml (single source there).
+  schedule:
+    - cron: "0 6 * * *"
 env:
   RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
 concurrency:
