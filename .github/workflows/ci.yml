@@ -9,6 +9,9 @@ on:
     - cron: "42 6 * * *"
 
 
+permissions:
+  contents: read
+
 # Single source of truth for the rivet pin the Racket engine tests against;
 # the glaze carrier pins live in host-ci.yml (single source there).
 env:
