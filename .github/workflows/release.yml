@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read
+  actions: read
   id-token: write
   attestations: write
 
@@ -29,6 +31,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Verify exact merged release PR authorization
+        if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-rc.')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          bash scripts/check-release-authorization.sh "VERSION"
+          for workflow in ci.yml host-ci.yml spike-pdfjs.yml; do
+            count="$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?event=push&head_sha=$GITHUB_SHA&per_page=100" --jq '[.workflow_runs[] | select(.head_branch=="main" and .conclusion=="success" and .status=="completed")] | length')"
+            [[ "$count" -gt 0 ]] || { echo "::error::Missing exact main acceptance: $workflow"; exit 1; }
+          done
       - name: Require production tag and Apple credentials
         shell: bash
         env:
