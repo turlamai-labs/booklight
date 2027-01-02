@@ -7,8 +7,8 @@
 ;;
 ;;   * macOS  -> generic-password item in the login Keychain (`security`)
 ;;   * Linux  -> Secret Service item through `secret-tool` (libsecret)
-;;   * Windows-> DPAPI CurrentUser blob in the profile config directory
-;;   * fallback -> owner-only file (0600) when the desktop store is missing
+;;   * Windows-> Credential Manager, with verified legacy DPAPI migration
+;;   * Unix fallback -> owner-only file (0600) when the desktop store is missing
 ;;
 ;; The fallback exists so a headless CI runner or a locked keychain never
 ;; makes the reader unusable; it is reported by `secure-store-backend-name`
@@ -16,6 +16,9 @@
 ;; `current-secure-store` with an in-memory store.
 
 (require racket/bytes
+         "credential-migration.rkt"
+         (only-in keyring get-password set-password! delete-password!)
+         (only-in keyring/backend/wincred make-keyring)
          racket/file
          racket/list
          racket/match
@@ -233,13 +236,51 @@
 
 ;; ---- platform selection with a safe fallback ----
 
+;; Windows never creates a plaintext fallback. The only legacy slot is
+;; the product's historical service/account, scoped to this profile.
+(define (make-windows-secure-store config-dir)
+  (define profile (path->string (normal-case-path
+                                 (simplify-path (path->complete-path config-dir) #f))))
+  (define ring (make-keyring #:namespace (string-append "booklight:" profile)))
+  (define encrypted (build-path config-dir "api-key.dpapi"))
+  (define plaintext (build-path config-dir "api-key"))
+  (define marker (build-path config-dir "wincred-migrated-v1"))
+  (define legacy (windows-dpapi-store encrypted))
+  (define (read-old)
+    (cond [(file-exists? encrypted)
+           (or (secure-store-read legacy "site.jrtx.booklight" "api-key")
+               (error 'credential-store "Legacy DPAPI credential could not be read"))]
+          [(file-exists? plaintext) (file->bytes plaintext)]
+          [else #f]))
+  (define (retire-old)
+    (for ([p (in-list (list encrypted plaintext))])
+      (when (file-exists? p) (delete-file p))))
+  (define (mark!)
+    (make-directory* config-dir)
+    (call-with-atomic-output-file marker
+      (lambda (out _) (display "1" out))))
+  (define-values (read write delete)
+    (make-migrating-store
+     (lambda (s a) (get-password s a #:keyring ring))
+     (lambda (s a v) (set-password! s a v #:keyring ring))
+     (lambda (s a) (delete-password! s a #:keyring ring))
+     read-old retire-old
+     (lambda () (file-exists? marker)) mark!
+     (lambda (s a) (and (equal? s "site.jrtx.booklight")
+                        (equal? a "api-key")))))
+  (secure-store 'wincred read write delete (lambda () #t)))
+
 (define (make-platform-secure-store config-dir)
+  (if (eq? (system-type) 'windows)
+      (make-windows-secure-store config-dir)
+      (make-unix-platform-secure-store config-dir)))
+
+(define (make-unix-platform-secure-store config-dir)
   (define fallback (make-file-secure-store (build-path config-dir "api-key")))
   (define primary
     (case (system-type)
       [(macosx) (macos-keychain-store)]
       [(unix) (linux-secret-service-store)]
-      [(windows) (windows-dpapi-store (build-path config-dir "api-key.dpapi"))]
       [else #f]))
   (define (read service account)
     (define primary-value

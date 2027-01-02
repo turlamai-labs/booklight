@@ -257,3 +257,12 @@ html[data-theme="dark"] .kit-icon-sun { display: none; }
 @media (max-width: 460px) {
     .nav-cta { display: none; }
 }
+
+/* Shared story layout; reader illustration stays product-specific. */
+.product-story .vs-intro { margin-bottom: 0; }
+.product-story .vs-stage { grid-template-columns: minmax(0, 1fr); }
+.product-story .vs-step { min-height: auto; overflow-wrap: anywhere; }
+.product-story .vs-step:not(:last-child)::after { display: none; }
+.product-story .vs-art { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .product-story { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 500px) { .product-story .vs-art { grid-template-columns: minmax(0, 1fr); } }

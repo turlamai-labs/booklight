@@ -5,7 +5,7 @@
 ;; The Racket domain core (racket/) and the rivet backend (app/backend.rkt)
 ;; are unchanged: this module drives the production backend over real
 ;; in-process RVT1 frames through rivet/bridge (extracted upstream from
-;; Podlens, turlamai/glaze#159 -> turlamai/rivet#493) and exposes every
+;; Podlens, turlamai-labs/glaze#159 -> turlamai-labs/rivet#493) and exposes every
 ;; registered RPC 1:1 as a typed glaze route. rivet-schema.json remains the
 ;; single source of the RPC contract: the bridge codec converts camelCase
 ;; JSON DTOs to field-ordered wire values and back (Bytes ride base64
