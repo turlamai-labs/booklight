@@ -39,7 +39,7 @@
   "export.meta": "Exported from Booklight · {0}",
   "export.note-line": "Note: {0}",
   "export.page-heading": "Page {0}",
-  "ui.about.blurb": "PDF + EPUB reading with optional AI. Documents stay on your machine; the AI features send only the text you translate, summarize or ask about.\n\nBug reports: github.com/turlamai/booklight/issues",
+  "ui.about.blurb": "PDF + EPUB reading with optional AI. Documents stay on your machine; the AI features send only the text you translate, summarize or ask about.\n\nBug reports: github.com/turlamai-labs/booklight/issues",
   "ui.about.issue": "Report an Issue",
   "ui.about.license": "Released under the GNU AGPL-3.0",
   "ui.about.website": "Website",

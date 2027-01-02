@@ -39,7 +39,7 @@
   "export.meta": "导出自 Booklight · {0}",
   "export.note-line": "笔记：{0}",
   "export.page-heading": "第 {0} 页",
-  "ui.about.blurb": "PDF + EPUB 阅读，可选 AI。文档不出本机；AI 功能只发送你翻译、总结或提问的文本。\n\n问题反馈：github.com/turlamai/booklight/issues",
+  "ui.about.blurb": "PDF + EPUB 阅读，可选 AI。文档不出本机；AI 功能只发送你翻译、总结或提问的文本。\n\n问题反馈：github.com/turlamai-labs/booklight/issues",
   "ui.about.issue": "问题反馈",
   "ui.about.license": "以 GNU AGPL-3.0 授权发布",
   "ui.about.website": "访问官网",

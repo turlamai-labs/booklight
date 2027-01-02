@@ -160,12 +160,12 @@
 
 ;; ---------- manifest URL ----------
 
-(define (manifest-url)
+(define (manifest-url [base default-update-base-url])
   ;; Family-canonical feed name. The release also publishes the retired
   ;; update-stable.json as a byte-identical alias so pre-switch installs
   ;; keep updating (family transition policy) — this side stopped reading
   ;; it, so the alias can retire once those installs clear the field.
-  (string-append (string-trim default-update-base-url "/" #:right? #t)
+  (string-append (string-trim base "/" #:right? #t)
                  "/update-manifest.json"))
 
 ;; ---------- install flavor (Linux installs run from an AppImage) ----------
@@ -249,7 +249,7 @@
 
 ;; ---------- managed updater ----------
 
-(define (make-booklight-updater)
+(define (make-booklight-updater [base default-update-base-url])
   ;; Set by the destination callback for an AppImage install and consumed
   ;; by the after-download hook in the same instance.
   (define appimage-self-box (box #f))
@@ -260,13 +260,15 @@
    #:platform (platform-symbol)
    #:architecture (architecture-symbol)
    #:install-kind (update-install-kind)
-   ;; The published feed's artifacts carry no component discriminator
-   ;; (rivet #271); 'app would silently select nothing.
-   #:component #f
+   ;; Canonical component-bearing selection (rivet #271, glaze #259): the
+   ;; feed publishes an 'app entry per target plus a component-less legacy
+   ;; twin, so the #:component #f clients already in the field (0.1.0 and
+   ;; 0.2.0) keep receiving updates.
+   #:component 'app
    ;; DER bytes: the managed updater decodes them lazily during the check.
    #:public-key (base64-string->bytes update-public-key-b64)
    #:key-id update-key-id
-   #:manifest-url (manifest-url)
+   #:manifest-url (manifest-url base)
    #:data-directory (config-dir-path)
    #:destination
    (lambda (candidate)
@@ -311,9 +313,21 @@
              (state-set! 'phase "error")
              (state-set! 'message (exn-message e))
              (hasheq 'status "error" 'message (exn-message e)))])
-       (define instance (make-booklight-updater))
-       (set-box! updater-box instance)
-       (define result (updater-check! instance))
+       ;; A check the edge cannot answer is repeated against GitHub. The
+       ;; managed updater takes the feed URL when the instance is built, so
+       ;; the fallback is a second instance on the GitHub feed.
+       (define (check-on! base)
+         (define instance (make-booklight-updater base))
+         (set-box! updater-box instance)
+         (updater-check! instance))
+       (define result
+         (with-handlers
+             ([exn:fail?
+               (lambda (e)
+                 (with-handlers
+                     ([exn:fail? (lambda (_) (raise e))])
+                   (check-on! github-update-base-url)))])
+           (check-on! default-update-base-url)))
        (unless (equal? (hash-ref result 'status #f) "error")
          (save-updater-prefs!
           (pref-with (load-updater-prefs)

@@ -42,6 +42,14 @@
   (with-handlers ([exn:fail? (lambda (_) #f)])
     (string->jsexpr text)))
 
+;; The first capture after a window appears can fail on a VM-backed
+;; runner before the compositor has a frame; retry briefly before giving up.
+(define (capture-shot! wv)
+  (let loop ([attempt 0])
+    (or (webview-capture! wv)
+        (and (< attempt 8)
+             (begin (sleep 0.5) (loop (add1 attempt)))))))
+
 (define (save-shot! shot name)
   (cond
     [(and shot (file-exists? shot))
@@ -72,7 +80,7 @@
            [else (sleep 0.1) (loop)])))
      (sleep 1.0)
      (define url-ok? (equal? (webview-url wv) url))
-     (define boot-shot (save-shot! (webview-capture! wv) "booklight-spike-boot.png"))
+     (define boot-shot (save-shot! (capture-shot! wv) "booklight-spike-boot.png"))
      ;; A fragment-only navigate would not reload the document (the harness
      ;; gate is read at load); the query param forces a full load.
      (webview-navigate wv (string-append url
@@ -88,7 +96,7 @@
             (or r (hasheq 'phase "timeout"))]
            [else (sleep 0.5) (loop)])))
      (set-box! report-box report)
-     (define e2e-shot (save-shot! (webview-capture! wv) "booklight-spike-e2e.png"))
+     (define e2e-shot (save-shot! (capture-shot! wv) "booklight-spike-e2e.png"))
      (define (num k) (hash-ref report k 0))
      (set! verdicts
            (list (cons 'page-loaded (or loaded? (and url-ok? boot-shot)))

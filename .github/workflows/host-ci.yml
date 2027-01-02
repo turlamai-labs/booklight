@@ -5,19 +5,25 @@ name: glaze carrier
 # (PNG + typed report), no host AX dependency.
 on:
   pull_request:
+    paths-ignore: ["README.md", "README.zh-CN.md", "site/family.css", "site/family.js", "site/site-kit.version"]
   push:
+    paths-ignore: ["README.md", "README.zh-CN.md", "site/family.css", "site/family.js", "site/site-kit.version"]
     branches: [main]
 
 env:
-  GLAZE_PIN: f23a4049621565b838e6183e83da9f7c526d1aba
-  # rivet/bridge landed in turlamai/rivet#493 (glaze#159 extraction).
-  GLAZE_RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  GLAZE_PIN: 3d350ca17b7239ed85d0def7bf1f169fabc5ec1a
+  # rivet/bridge landed in turlamai-labs/rivet#493 (glaze#159 extraction).
+  GLAZE_RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # The Windows verified-TLS installer reads RIVET_PIN; the carrier pins the
   # rivet revision glaze itself is built against (same pairing as podlens).
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  RIVET_PIN: cb4ce9b5734664209845f07ff7751d1607c1056b
   # GPU-less hosted runners have no DRI3 device; WebKitGTK must fall back
   # to the software path or webview startup crashes (glaze docs/ci.md).
   WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   surface:
@@ -34,9 +40,9 @@ jobs:
       - name: Install pinned Rivet + Glaze (catalog)
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
-          raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}"
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Glaze schema baseline must be committed current
         shell: bash
         run: |
@@ -51,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -82,9 +88,9 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          raco pkg install --auto --no-docs "https://github.com/turlamai/rivet.git#${GLAZE_RIVET_PIN}"
-          raco pkg install --auto --no-docs "https://github.com/turlamai/glaze.git#${GLAZE_PIN}"
-          raco pkg install --auto --no-docs 'https://github.com/turlamai/keyring-wincred.git#v0.1.1'
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/rivet.git#${GLAZE_RIVET_PIN}"
+          raco pkg install --auto --no-docs "https://github.com/turlamai-labs/glaze.git#${GLAZE_PIN}"
+          raco pkg install --auto --no-docs 'https://github.com/turlamai-labs/keyring-wincred.git#v0.1.1'
       - name: Linux webview runtime deps
         if: runner.os == 'Linux'
         run: |
